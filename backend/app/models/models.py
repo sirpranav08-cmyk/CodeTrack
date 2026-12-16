@@ -1,0 +1,126 @@
+from datetime import datetime, timezone
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import relationship
+
+from app.database.session import Base
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
+
+
+class Student(Base):
+    __tablename__ = "students"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False, index=True)
+    atcoder_username = Column(String(80), nullable=True, unique=True, index=True)
+    codeforces_username = Column(String(80), nullable=True, unique=True, index=True)
+    email = Column(String(255), nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    atcoder_stats = relationship(
+        "AtCoderStatistic",
+        back_populates="student",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    codeforces_stats = relationship(
+        "CodeforcesStatistic",
+        back_populates="student",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    contest_history = relationship(
+        "ContestHistory",
+        back_populates="student",
+        cascade="all, delete-orphan",
+    )
+    targets = relationship(
+        "Target",
+        back_populates="student",
+        cascade="all, delete-orphan",
+    )
+
+
+class AtCoderStatistic(Base):
+    __tablename__ = "atcoder_statistics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), unique=True, nullable=False)
+    current_rating = Column(Integer, nullable=True)
+    highest_rating = Column(Integer, nullable=True)
+    total_solved = Column(Integer, default=0, nullable=False)
+    contest_count = Column(Integer, default=0, nullable=False)
+    difficulty_statistics = Column(JSON, default=dict, nullable=False)
+    recent_submissions = Column(JSON, default=list, nullable=False)
+    last_error = Column(String(500), nullable=True)
+    last_updated = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    student = relationship("Student", back_populates="atcoder_stats")
+
+
+class CodeforcesStatistic(Base):
+    __tablename__ = "codeforces_statistics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), unique=True, nullable=False)
+    current_rating = Column(Integer, nullable=True)
+    maximum_rating = Column(Integer, nullable=True)
+    current_rank = Column(String(60), nullable=True)
+    maximum_rank = Column(String(60), nullable=True)
+    total_solved = Column(Integer, default=0, nullable=False)
+    contest_count = Column(Integer, default=0, nullable=False)
+    difficulty_statistics = Column(JSON, default=dict, nullable=False)
+    recent_submissions = Column(JSON, default=list, nullable=False)
+    last_error = Column(String(500), nullable=True)
+    last_updated = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    student = relationship("Student", back_populates="codeforces_stats")
+
+
+class ContestHistory(Base):
+    __tablename__ = "contest_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform = Column(String(20), nullable=False, index=True)
+    contest_name = Column(String(255), nullable=False)
+    old_rating = Column(Integer, nullable=False)
+    new_rating = Column(Integer, nullable=False)
+    rating_change = Column(Integer, nullable=False)
+    contest_date = Column(DateTime(timezone=True), nullable=False, index=True)
+
+    student = relationship("Student", back_populates="contest_history")
+
+    __table_args__ = (
+        Index("ix_contest_history_student_platform_date", "student_id", "platform", "contest_date"),
+    )
+
+
+class Target(Base):
+    __tablename__ = "targets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform = Column(String(20), nullable=False)
+    difficulty = Column(String(20), nullable=False)
+    target_count = Column(Integer, nullable=False, default=0)
+
+    student = relationship("Student", back_populates="targets")
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "platform", "difficulty", name="uq_student_platform_difficulty"),
+    )
