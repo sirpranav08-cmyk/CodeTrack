@@ -1,10 +1,17 @@
 import os
 from pathlib import Path
 from typing import List
+
+from dotenv import load_dotenv
 from pydantic import BaseModel
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+# Load .env from backend/ or project root before reading env vars
+if (BASE_DIR / ".env").is_file():
+    load_dotenv(BASE_DIR / ".env", override=False)
+elif (BASE_DIR.parent / ".env").is_file():
+    load_dotenv(BASE_DIR.parent / ".env", override=False)
 
 
 def _normalize_db_url(raw_url: str) -> str:

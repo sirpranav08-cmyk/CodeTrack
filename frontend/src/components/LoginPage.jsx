@@ -142,6 +142,7 @@ export default function LoginPage({ onAuthenticated }) {
               type="button"
               onClick={() => {
                 setMode('register');
+                setRole('user');
                 setError('');
               }}
               className={`flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition ${
@@ -155,7 +156,8 @@ export default function LoginPage({ onAuthenticated }) {
             </button>
           </div>
 
-          {/* Role Selector */}
+          {/* Role Selector (Login only; public signup is strictly for Students) */}
+          {mode === 'login' && (
           <div className="mb-4">
             <label className="block text-xs font-medium uppercase tracking-wide text-[#A5AEC4] mb-2">
               Select Role
@@ -188,6 +190,7 @@ export default function LoginPage({ onAuthenticated }) {
               {ROLES.find((r) => r.id === role)?.desc}
             </p>
           </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
@@ -235,10 +238,10 @@ export default function LoginPage({ onAuthenticated }) {
                 <input
                   type="password"
                   required
-                  minLength={mode === 'register' ? 4 : 1}
+                  minLength={mode === 'register' ? 8 : 1}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
+                  placeholder={mode === 'register' ? 'Min 8 characters' : 'Enter password'}
                   className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
                 />
               </div>

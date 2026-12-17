@@ -7,17 +7,38 @@ from app.schemas.schemas import ATCODER_DIFFICULTIES, CODEFORCES_DIFFICULTIES
 from app.services.target_service import compute_target_progress
 
 
-def get_analytics_overview(db: Session, platform: Optional[str] = None) -> Dict[str, Any]:
-    students = (
-        db.query(Student)
-        .options(
-            joinedload(Student.atcoder_stats),
-            joinedload(Student.codeforces_stats),
-            joinedload(Student.codechef_stats),
-            joinedload(Student.leetcode_stats),
-        )
-        .all()
+def get_analytics_overview(
+    db: Session,
+    platform: Optional[str] = None,
+    student_ids: Optional[List[int]] = None,
+) -> Dict[str, Any]:
+    query = db.query(Student).options(
+        joinedload(Student.atcoder_stats),
+        joinedload(Student.codeforces_stats),
+        joinedload(Student.codechef_stats),
+        joinedload(Student.leetcode_stats),
     )
+    if student_ids is not None:
+        if not student_ids:
+            return {
+                "total_students": 0,
+                "total_atcoder_users": 0,
+                "total_codeforces_users": 0,
+                "total_codechef_users": 0,
+                "total_leetcode_users": 0,
+                "total_solved_problems": 0,
+                "highest_codeforces_rating": None,
+                "highest_atcoder_rating": None,
+                "highest_codechef_rating": None,
+                "highest_leetcode_rating": None,
+                "average_rating": None,
+                "total_contest_participations": 0,
+                "atcoder_difficulty_totals": [{"difficulty": d, "solved": 0} for d in ATCODER_DIFFICULTIES],
+                "codeforces_difficulty_totals": [{"difficulty": d, "solved": 0} for d in CODEFORCES_DIFFICULTIES],
+                "target_summary": {"total_targets": 0, "achieved_targets": 0, "average_completion_pct": 0.0},
+            }
+        query = query.filter(Student.id.in_(student_ids))
+    students = query.all()
 
     total_students = len(students)
     total_atcoder_users = sum(1 for s in students if s.atcoder_username)
@@ -49,7 +70,7 @@ def get_analytics_overview(db: Session, platform: Optional[str] = None) -> Dict[
         rating_pool = lc_ratings
     else:
         total_solved = ac_solved + cf_solved + cc_solved + lc_solved
-        rating_pool = ac_ratings + cf_ratings + cc_ratings + lc_ratings
+        rating_pool = cf_ratings or ac_ratings or cc_ratings or lc_ratings
 
     highest_cf_rating = max(cf_ratings) if cf_ratings else None
     highest_ac_rating = max(ac_ratings) if ac_ratings else None
@@ -75,15 +96,17 @@ def get_analytics_overview(db: Session, platform: Optional[str] = None) -> Dict[
             for d in CODEFORCES_DIFFICULTIES:
                 cf_diff_totals[d] += int(s.codeforces_stats.difficulty_statistics.get(d, 0) or 0)
 
-    targets = (
+    t_query = (
         db.query(Target)
         .join(Student, Target.student_id == Student.id)
         .options(
             joinedload(Target.student).joinedload(Student.atcoder_stats),
             joinedload(Target.student).joinedload(Student.codeforces_stats),
         )
-        .all()
     )
+    if student_ids is not None:
+        t_query = t_query.filter(Target.student_id.in_(student_ids))
+    targets = t_query.all()
     if platform in ("atcoder", "codeforces"):
         targets = [t for t in targets if t.platform == platform]
 
@@ -118,17 +141,22 @@ def get_analytics_overview(db: Session, platform: Optional[str] = None) -> Dict[
     }
 
 
-def get_leaderboard(db: Session, platform: Optional[str] = None) -> List[Dict[str, Any]]:
-    students = (
-        db.query(Student)
-        .options(
-            joinedload(Student.atcoder_stats),
-            joinedload(Student.codeforces_stats),
-            joinedload(Student.codechef_stats),
-            joinedload(Student.leetcode_stats),
-        )
-        .all()
+def get_leaderboard(
+    db: Session,
+    platform: Optional[str] = None,
+    student_ids: Optional[List[int]] = None,
+) -> List[Dict[str, Any]]:
+    query = db.query(Student).options(
+        joinedload(Student.atcoder_stats),
+        joinedload(Student.codeforces_stats),
+        joinedload(Student.codechef_stats),
+        joinedload(Student.leetcode_stats),
     )
+    if student_ids is not None:
+        if not student_ids:
+            return []
+        query = query.filter(Student.id.in_(student_ids))
+    students = query.all()
 
     rows = []
     for s in students:
@@ -191,6 +219,7 @@ def get_rating_history(
     db: Session,
     student_id: Optional[int] = None,
     platform: Optional[str] = None,
+    student_ids: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
     query = (
         db.query(ContestHistory)
@@ -198,6 +227,10 @@ def get_rating_history(
         .options(joinedload(ContestHistory.student))
         .order_by(ContestHistory.contest_date.asc())
     )
+    if student_ids is not None:
+        if not student_ids:
+            return []
+        query = query.filter(ContestHistory.student_id.in_(student_ids))
     if student_id is not None:
         query = query.filter(ContestHistory.student_id == student_id)
     if platform in ("atcoder", "codeforces"):

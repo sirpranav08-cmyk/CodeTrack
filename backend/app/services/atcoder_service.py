@@ -77,11 +77,6 @@ async def get_problem_models(client: httpx.AsyncClient) -> Dict[str, Any]:
 
 
 def classify_atcoder_difficulty(problem_id: str, problem_models: Dict[str, Any]) -> Optional[str]:
-    if "_" in problem_id:
-        suffix = problem_id.rsplit("_", 1)[-1].upper()
-        if suffix in ("A", "B", "C", "D", "E"):
-            return suffix
-
     model = problem_models.get(problem_id)
     if isinstance(model, dict) and model.get("difficulty") is not None:
         diff = model["difficulty"]
@@ -93,8 +88,14 @@ def classify_atcoder_difficulty(problem_id: str, problem_models: Dict[str, Any])
             return "C"
         if diff < 1400:
             return "D"
-        if diff < 1800:
-            return "E"
+        return "E"
+
+    # Only fall back to letter suffix for ABC contests when model rating is absent
+    lower_id = problem_id.lower()
+    if lower_id.startswith("abc") and "_" in lower_id:
+        suffix = lower_id.rsplit("_", 1)[-1].upper()
+        if suffix in ("A", "B", "C", "D", "E"):
+            return suffix
     return None
 
 

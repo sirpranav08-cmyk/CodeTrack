@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -26,6 +27,12 @@ THIN_BORDER = Border(
 ACHIEVED_FILL = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
 
 
+
+def _safe_excel_value(val):
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + val
+    return val
+
 def _style_worksheet(ws):
     ws.freeze_panes = "A2"
     for col_idx, col_cells in enumerate(ws.columns, start=1):
@@ -34,6 +41,8 @@ def _style_worksheet(ws):
         for row_idx, cell in enumerate(col_cells, start=1):
             val_str = "" if cell.value is None else str(cell.value)
             max_len = max(max_len, len(val_str))
+            if row_idx > 1 and isinstance(cell.value, str):
+                cell.value = _safe_excel_value(cell.value)
             cell.border = THIN_BORDER
             if row_idx == 1:
                 cell.fill = HEADER_FILL
@@ -76,6 +85,8 @@ def generate_excel_workbook(
     # 1. Overview Sheet
     total_ac_solved = sum(s.atcoder_stats.total_solved for s in students if s.atcoder_stats)
     total_cf_solved = sum(s.codeforces_stats.total_solved for s in students if s.codeforces_stats)
+    total_cc_solved = sum(s.codechef_stats.total_solved for s in students if s.codechef_stats)
+    total_lc_solved = sum(s.leetcode_stats.total_solved for s in students if s.leetcode_stats)
     ac_ratings = [s.atcoder_stats.current_rating for s in students if s.atcoder_stats and s.atcoder_stats.current_rating is not None]
     cf_ratings = [s.codeforces_stats.current_rating for s in students if s.codeforces_stats and s.codeforces_stats.current_rating is not None]
 
@@ -89,7 +100,9 @@ def generate_excel_workbook(
         {"Metric": "LeetCode Accounts", "Value": sum(1 for s in students if s.leetcode_username)},
         {"Metric": "Total AtCoder Solved", "Value": total_ac_solved},
         {"Metric": "Total Codeforces Solved", "Value": total_cf_solved},
-        {"Metric": "Combined Total Solved", "Value": total_ac_solved + total_cf_solved},
+        {"Metric": "Total CodeChef Solved", "Value": total_cc_solved},
+        {"Metric": "Total LeetCode Solved", "Value": total_lc_solved},
+        {"Metric": "Combined Total Solved", "Value": total_ac_solved + total_cf_solved + total_cc_solved + total_lc_solved},
         {"Metric": "Highest AtCoder Rating", "Value": max(ac_ratings) if ac_ratings else "N/A"},
         {"Metric": "Highest Codeforces Rating", "Value": max(cf_ratings) if cf_ratings else "N/A"},
     ]
@@ -300,10 +313,7 @@ def generate_excel_workbook(
                         cell.fill = ACHIEVED_FILL
 
     buffer.seek(0)
-    date_tag = (export_date or now.strftime("%Y-%m-%d")).replace("/", "-")
+    raw_date = (export_date or now.strftime("%Y-%m-%d")).replace("/", "-")
+    date_tag = re.sub(r"[^0-9\-]", "", raw_date) or now.strftime("%Y-%m-%d")
     filename = f"codetrack_export_{date_tag}_{now.strftime('%H%M%S')}.xlsx"
-
-    export_path: Path = settings.exports_dir / filename
-    export_path.write_bytes(buffer.getvalue())
-    buffer.seek(0)
     return buffer, filename

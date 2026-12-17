@@ -2,14 +2,24 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
 from typing import Any, Dict, Optional
 
-SECRET_KEY = os.getenv("SECRET_KEY", "codetrack-dev-secret-change-in-production-2026")
+logger = logging.getLogger(__name__)
+
+_env_secret = os.getenv("SECRET_KEY", "").strip()
+if _env_secret:
+    SECRET_KEY = _env_secret
+else:
+    SECRET_KEY = secrets.token_urlsafe(32)
+    logger.warning("SECRET_KEY is not set; using an ephemeral random key for this process.")
+
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
 PBKDF2_ITERATIONS = 100_000
+MIN_PASSWORD_LENGTH = 8
 
 
 def hash_password(password: str) -> str:

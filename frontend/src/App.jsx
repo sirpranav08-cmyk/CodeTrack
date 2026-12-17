@@ -125,6 +125,9 @@ export default function App() {
     setStudents([]);
     setStatsRows([]);
     setTargets([]);
+    setOverview(null);
+    setLeaderboard([]);
+    setRatingHistory([]);
     setSelectedIds([]);
     setFetchErrors([]);
     setActiveTab('profiles');

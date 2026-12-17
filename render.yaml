@@ -12,6 +12,10 @@ services:
         fromDatabase:
           name: codetrack-db
           property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://codetra.netlify.app
       - key: PYTHON_VERSION
         value: 3.12.10
 

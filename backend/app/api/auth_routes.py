@@ -5,7 +5,13 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
+from app.core.security import (
+    MIN_PASSWORD_LENGTH,
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 from app.database.session import get_db
 from app.models.models import AppUser, Student
 from app.services.import_service import _extract_handle
@@ -33,7 +39,7 @@ class TeacherPublicOut(BaseModel):
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=4, max_length=128)
+    password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
     role: Literal["admin", "teacher", "user"] = "user"
     teacher_id: Optional[int] = None
     leetcode_profile: Optional[str] = None
@@ -66,7 +72,7 @@ class AssignTeacherRequest(BaseModel):
 class CreateTeacherRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=4, max_length=128)
+    password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
 
     @field_validator("name", "email")
     @classmethod
@@ -93,21 +99,62 @@ def _serialize_user(db: Session, u: AppUser) -> UserOut:
     )
 
 
+def _check_handle_conflicts(
+    db: Session,
+    ac_handle: Optional[str],
+    cf_handle: Optional[str],
+    cc_handle: Optional[str],
+    lc_handle: Optional[str],
+):
+    checks = [
+        ("AtCoder", Student.atcoder_username, ac_handle),
+        ("Codeforces", Student.codeforces_username, cf_handle),
+        ("CodeChef", Student.codechef_username, cc_handle),
+        ("LeetCode", Student.leetcode_username, lc_handle),
+    ]
+    for label, col, value in checks:
+        if value:
+            if db.query(Student).filter(func.lower(col) == value.lower()).first():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"{label} username '{value}' is already registered.",
+                )
+
+
 def get_optional_user(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ) -> Optional[AppUser]:
-    if not authorization or not authorization.lower().startswith("bearer "):
+    # Missing header -> unauthenticated (None)
+    if not authorization:
         return None
+    # Header present -> MUST be a valid Bearer token (never downgrade bad token to anonymous/admin)
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Authorization header format.",
+        )
     token = authorization.split(" ", 1)[1].strip()
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
-        return None
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token.",
+        )
     try:
         user_id = int(payload["sub"])
     except (TypeError, ValueError):
-        return None
-    return db.query(AppUser).filter(AppUser.id == user_id).first()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token payload.",
+        )
+    user = db.query(AppUser).filter(AppUser.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user no longer exists.",
+        )
+    return user
 
 
 def get_current_user(user: Optional[AppUser] = Depends(get_optional_user)) -> AppUser:
@@ -176,74 +223,66 @@ def admin_delete_teacher(
 
 @auth_router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    # Public registration is strictly for students (role == "user")
+    if payload.role != "user":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is only allowed for student accounts. Admins must create teacher accounts.",
+        )
+
     email_norm = payload.email.lower()
     if db.query(AppUser).filter(func.lower(AppUser.email) == email_norm).first():
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
 
-    teacher_id: Optional[int] = None
-    if payload.role == "user":
-        if not payload.teacher_id:
-            raise HTTPException(status_code=400, detail="Students must select a teacher.")
-        teacher = (
-            db.query(AppUser)
-            .filter(AppUser.id == payload.teacher_id, AppUser.role == "teacher")
-            .first()
-        )
-        if not teacher:
-            raise HTTPException(status_code=400, detail="Selected teacher does not exist.")
-        teacher_id = teacher.id
+    if not payload.teacher_id:
+        raise HTTPException(status_code=400, detail="Students must select a teacher.")
+    teacher = (
+        db.query(AppUser)
+        .filter(AppUser.id == payload.teacher_id, AppUser.role == "teacher")
+        .first()
+    )
+    if not teacher:
+        raise HTTPException(status_code=400, detail="Selected teacher does not exist.")
+
+    lc_handle = _extract_handle(payload.leetcode_profile, "leetcode") if payload.leetcode_profile else None
+    cc_handle = _extract_handle(payload.codechef_profile, "codechef") if payload.codechef_profile else None
+    ac_handle = _extract_handle(payload.atcoder_profile, "atcoder") if payload.atcoder_profile else None
+    cf_handle = _extract_handle(payload.codeforces_profile, "codeforces") if payload.codeforces_profile else None
+
+    # Validate duplicate handles BEFORE committing the user row
+    _check_handle_conflicts(db, ac_handle, cf_handle, cc_handle, lc_handle)
 
     user = AppUser(
         name=payload.name,
         email=email_norm,
         password_hash=hash_password(payload.password),
-        role=payload.role,
-        teacher_id=teacher_id,
+        role="user",
+        teacher_id=teacher.id,
     )
     db.add(user)
+    db.flush()  # get user.id inside the same transaction
+
+    student_to_seed_id = None
+    if any([lc_handle, cc_handle, ac_handle, cf_handle]):
+        student = Student(
+            name=user.name,
+            email=email_norm,
+            leetcode_username=lc_handle,
+            codechef_username=cc_handle,
+            atcoder_username=ac_handle,
+            codeforces_username=cf_handle,
+            owner_user_id=user.id,
+            teacher_id=teacher.id,
+            is_active=True,
+        )
+        db.add(student)
+        db.flush()
+        student_to_seed_id = student.id
+
     db.commit()
     db.refresh(user)
-
-    # Automatically create or link the student's profile row with their CP profile URLs/usernames
-    if user.role == "user":
-        lc_handle = _extract_handle(payload.leetcode_profile, "leetcode") if payload.leetcode_profile else None
-        cc_handle = _extract_handle(payload.codechef_profile, "codechef") if payload.codechef_profile else None
-        ac_handle = _extract_handle(payload.atcoder_profile, "atcoder") if payload.atcoder_profile else None
-        cf_handle = _extract_handle(payload.codeforces_profile, "codeforces") if payload.codeforces_profile else None
-
-        existing_student = (
-            db.query(Student)
-            .filter(func.lower(func.coalesce(Student.email, "")) == email_norm)
-            .first()
-        )
-        if existing_student:
-            existing_student.owner_user_id = user.id
-            existing_student.teacher_id = teacher_id
-            if lc_handle and not existing_student.leetcode_username:
-                existing_student.leetcode_username = lc_handle
-            if cc_handle and not existing_student.codechef_username:
-                existing_student.codechef_username = cc_handle
-            if ac_handle and not existing_student.atcoder_username:
-                existing_student.atcoder_username = ac_handle
-            if cf_handle and not existing_student.codeforces_username:
-                existing_student.codeforces_username = cf_handle
-            db.commit()
-        elif any([lc_handle, cc_handle, ac_handle, cf_handle]):
-            student = Student(
-                name=user.name,
-                email=email_norm,
-                leetcode_username=lc_handle,
-                codechef_username=cc_handle,
-                atcoder_username=ac_handle,
-                codeforces_username=cf_handle,
-                owner_user_id=user.id,
-                teacher_id=teacher_id,
-                is_active=True,
-            )
-            db.add(student)
-            db.commit()
-            db.refresh(student)
-            seed_default_targets_for_student(db, student.id)
+    if student_to_seed_id is not None:
+        seed_default_targets_for_student(db, student_to_seed_id)
 
     token = create_access_token({"sub": str(user.id), "role": user.role})
     return {"token": token, "user": _serialize_user(db, user)}
@@ -261,24 +300,24 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail=f"This account is registered as '{user.role}', not '{payload.role}'.",
         )
 
-    if user.role == "user":
-        selected_tid = payload.teacher_id or user.teacher_id
-        if not selected_tid:
+    # Students cannot reassign their own teacher on login; only assign if currently unassigned
+    if user.role == "user" and not user.teacher_id:
+        if not payload.teacher_id:
             raise HTTPException(
                 status_code=400,
                 detail="Please select a teacher before logging in.",
             )
         teacher = (
             db.query(AppUser)
-            .filter(AppUser.id == selected_tid, AppUser.role == "teacher")
+            .filter(AppUser.id == payload.teacher_id, AppUser.role == "teacher")
             .first()
         )
         if not teacher:
             raise HTTPException(status_code=400, detail="Selected teacher not found.")
         user.teacher_id = teacher.id
-        db.query(Student).filter(
-            (Student.owner_user_id == user.id) | (func.lower(func.coalesce(Student.email, "")) == user.email.lower())
-        ).update({"teacher_id": teacher.id, "owner_user_id": user.id}, synchronize_session=False)
+        db.query(Student).filter(Student.owner_user_id == user.id).update(
+            {"teacher_id": teacher.id}, synchronize_session=False
+        )
         db.commit()
         db.refresh(user)
 
@@ -325,10 +364,9 @@ def assign_teacher_to_user(
             raise HTTPException(status_code=400, detail="Selected teacher not found.")
 
     target_user.teacher_id = payload.teacher_id
-    db.query(Student).filter(
-        (Student.owner_user_id == target_user.id)
-        | (func.lower(func.coalesce(Student.email, "")) == target_user.email.lower())
-    ).update({"teacher_id": payload.teacher_id}, synchronize_session=False)
+    db.query(Student).filter(Student.owner_user_id == target_user.id).update(
+        {"teacher_id": payload.teacher_id}, synchronize_session=False
+    )
     db.commit()
     db.refresh(target_user)
     return _serialize_user(db, target_user)

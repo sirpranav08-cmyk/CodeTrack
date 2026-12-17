@@ -204,10 +204,10 @@ export default function AdminPanelPage({ onMappingUpdated }) {
           <input
             type="password"
             required
-            minLength={4}
+            minLength={8}
             value={teacherPassword}
             onChange={(e) => setTeacherPassword(e.target.value)}
-            placeholder="Password (min 4 chars)"
+            placeholder="Password (min 8 chars)"
             className="bg-[#17172B] border border-[#2A355B] rounded-xl px-3 py-2 text-sm text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
           />
           <button
