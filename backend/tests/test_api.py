@@ -321,3 +321,33 @@ def test_atcoder_classifier_and_frontend_dist_path():
     # FRONTEND_DIST must resolve to <repo>/frontend/dist
     expected_dist = (Path(__file__).resolve().parent.parent.parent / "frontend" / "dist").resolve()
     assert FRONTEND_DIST == expected_dist
+
+
+def test_codechef_parser_validation_and_import_extension_check(client, admin_headers):
+    from app.services.codechef_service import _parse_codechef_html
+
+    # Unrecognizable HTML must raise ValueError instead of wiping stats to 0
+    with pytest.raises(ValueError):
+        _parse_codechef_html("<html><body>Something changed</body></html>", "alice")
+
+    # Disallowed import extension rejected
+    res = client.post(
+        "/api/students/import",
+        headers=admin_headers,
+        files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+    )
+    assert res.status_code == 400
+    assert "Only .xlsx, .xls, and .csv" in res.json()["detail"]
+
+
+def test_target_zero_counts_as_achieved(client, admin_headers):
+    s = client.post(
+        "/api/students",
+        headers=admin_headers,
+        json={"name": "Target Tester", "atcoder_username": "tt_ac"},
+    ).json()
+    targets = client.get("/api/targets", headers=admin_headers, params={"student_id": s["id"], "platform": "atcoder"}).json()
+    t_a = next(t for t in targets if t["difficulty"] == "A")
+    upd = client.put(f"/api/targets/{t_a['id']}", headers=admin_headers, json={"target_count": 0})
+    assert upd.status_code == 200
+    assert upd.json()["status"] == "achieved"

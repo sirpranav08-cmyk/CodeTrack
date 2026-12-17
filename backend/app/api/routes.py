@@ -148,9 +148,15 @@ async def import_students(
 ):
     if current_user.role == "user":
         raise HTTPException(status_code=403, detail="Only teachers and admins can bulk import students.")
-    content = await file.read()
+    fname = (file.filename or "upload.xlsx").lower()
+    if not fname.endswith((".xlsx", ".xls", ".csv")):
+        raise HTTPException(status_code=400, detail="Only .xlsx, .xls, and .csv files are supported.")
+    max_bytes = 10 * 1024 * 1024
+    content = await file.read(max_bytes + 1)
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds the 10 MB limit.")
     try:
         result = import_students_from_bytes(db, content, file.filename or "upload.xlsx")
         if current_user.role == "teacher" and result.get("imported_students"):

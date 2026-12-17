@@ -192,3 +192,19 @@ class Target(Base):
     __table_args__ = (
         UniqueConstraint("student_id", "platform", "difficulty", name="uq_student_platform_difficulty"),
     )
+
+
+class TeacherStudentAssignment(Base):
+    __tablename__ = "teacher_student_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), nullable=False, index=True)
+    teacher_id = Column(Integer, ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    assigned_by_user_id = Column(Integer, ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True)
+    status = Column(String(20), default="active", nullable=False, index=True)  # pending | active | removed
+    assigned_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_tsa_student_status", "student_id", "status"),
+    )

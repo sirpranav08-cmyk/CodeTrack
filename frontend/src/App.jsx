@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DashboardLayout from './layouts/DashboardLayout';
 import LoginPage from './components/LoginPage';
 import StudentModal from './components/StudentModal';
@@ -107,10 +107,17 @@ export default function App() {
     }
   }, [currentUser, loadAllData]);
 
+  const didMountFilterRef = useRef(false);
   useEffect(() => {
-    if (currentUser) {
-      loadAnalytics(platformFilter);
+    if (!currentUser) {
+      didMountFilterRef.current = false;
+      return;
     }
+    if (!didMountFilterRef.current) {
+      didMountFilterRef.current = true;
+      return;
+    }
+    loadAnalytics(platformFilter);
   }, [currentUser, platformFilter, loadAnalytics]);
 
   const handleAuthenticated = (user) => {

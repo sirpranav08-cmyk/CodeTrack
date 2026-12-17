@@ -60,6 +60,18 @@ def _parse_codechef_html(html: str, username: str) -> Dict[str, Any]:
     contest_m = re.search(r"Contests\s*\((\d+)\)", stripped, re.I)
     contest_count = int(contest_m.group(1)) if contest_m else 0
 
+    # Validate that the page actually contained recognizable CodeChef profile markers
+    has_marker = any([
+        rating_m is not None,
+        solved_m is not None,
+        "fully solved" in stripped.lower(),
+        "rating-header" in stripped.lower(),
+    ])
+    if not has_marker:
+        raise ValueError(
+            f"Could not validate CodeChef profile HTML for '{username}' (layout may have changed or profile is unavailable)."
+        )
+
     return {
         "current_rating": current_rating,
         "highest_rating": highest_rating,

@@ -109,12 +109,23 @@ async def fetch_codeforces_user_stats(username: str, force_refresh: bool = False
                 }
             )
 
-        status_data = await _cf_get_with_retry(
-            client,
-            CF_USER_STATUS_URL,
-            {"handle": username, "from": 1, "count": 10000},
-        )
-        submissions = status_data.get("result", [])
+        submissions: List[Dict[str, Any]] = []
+        from_idx = 1
+        page_size = 10000
+        max_submissions = 50000
+        while len(submissions) < max_submissions:
+            status_data = await _cf_get_with_retry(
+                client,
+                CF_USER_STATUS_URL,
+                {"handle": username, "from": from_idx, "count": page_size},
+            )
+            batch = status_data.get("result", [])
+            if not batch:
+                break
+            submissions.extend(batch)
+            if len(batch) < page_size:
+                break
+            from_idx += len(batch)
 
         unique_solved: Dict[str, Dict[str, Any]] = {}
         for sub in submissions:

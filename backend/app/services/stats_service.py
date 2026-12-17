@@ -179,7 +179,6 @@ async def fetch_and_persist_stats(
                     )
             else:
                 ac_row.last_error = (ac_err or "Failed to fetch AtCoder stats")[:500]
-                ac_row.last_updated = now
 
         # Persist Codeforces stats
         if student.codeforces_username:
@@ -217,7 +216,6 @@ async def fetch_and_persist_stats(
                     )
             else:
                 cf_row.last_error = (cf_err or "Failed to fetch Codeforces stats")[:500]
-                cf_row.last_updated = now
 
         # Persist CodeChef stats
         if student.codechef_username:
@@ -237,7 +235,6 @@ async def fetch_and_persist_stats(
                 cc_row.last_updated = now
             else:
                 cc_row.last_error = (cc_err or "Failed to fetch CodeChef stats")[:500]
-                cc_row.last_updated = now
 
         # Persist LeetCode stats
         if student.leetcode_username:
@@ -257,7 +254,6 @@ async def fetch_and_persist_stats(
                 lc_row.last_updated = now
             else:
                 lc_row.last_error = (lc_err or "Failed to fetch LeetCode stats")[:500]
-                lc_row.last_updated = now
 
         results.append(
             FetchStudentResult(

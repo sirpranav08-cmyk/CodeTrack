@@ -33,7 +33,7 @@ def compute_target_progress(target: Target, student: Student) -> TargetProgressO
     else:
         pct = min(100.0, round((actual / t_count) * 100.0, 1))
 
-    if actual >= t_count and t_count > 0:
+    if t_count == 0 or actual >= t_count:
         status = "achieved"
     elif pct >= 40.0:
         status = "ongoing"
