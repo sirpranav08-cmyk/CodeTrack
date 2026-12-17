@@ -1,12 +1,38 @@
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
+const TOKEN_KEY = 'codetrack_token';
+
+export function getAuthToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function authHeaders(extra = {}) {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}`, ...extra } : { ...extra };
+}
 
 async function request(path, options = {}) {
   const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
     headers: {
       'Content-Type': 'application/json',
-      ...(options.headers || {}),
+      ...authHeaders(options.headers || {}),
     },
-    ...options,
   });
 
   if (!res.ok) {
@@ -30,6 +56,27 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/health'),
 
+  // Auth & Role Management
+  getTeachers: () => request('/auth/teachers'),
+  createTeacher: (payload) =>
+    request('/auth/teachers', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteTeacher: (teacherId) =>
+    request(`/auth/teachers/${teacherId}`, { method: 'DELETE' }),
+  login: (payload) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  register: (payload) =>
+    request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  getMe: () => request('/auth/me'),
+  getAllUsers: (role = '') => {
+    const q = role ? `?role=${encodeURIComponent(role)}` : '';
+    return request(`/auth/users${q}`);
+  },
+  assignTeacher: (userId, teacherId) =>
+    request(`/auth/users/${userId}/assign-teacher`, {
+      method: 'PUT',
+      body: JSON.stringify({ teacher_id: teacherId }),
+    }),
+
   // Students
   getStudents: (search = '') => {
     const q = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -40,6 +87,7 @@ export const api = {
     formData.append('file', file);
     const res = await fetch(`${API_BASE}/students/import`, {
       method: 'POST',
+      headers: authHeaders(),
       body: formData,
     });
     if (!res.ok) {
@@ -116,7 +164,7 @@ export const api = {
   exportExcel: async (payload) => {
     const res = await fetch(`${API_BASE}/export/excel`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {

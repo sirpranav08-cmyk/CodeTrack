@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.exporters.excel_exporter import generate_excel_workbook
-from app.models.models import AtCoderStatistic, CodeChefStatistic, CodeforcesStatistic, LeetCodeStatistic, Student, Target
+from app.api.auth_routes import get_optional_user
+from app.models.models import AppUser, AtCoderStatistic, CodeChefStatistic, CodeforcesStatistic, LeetCodeStatistic, Student, Target
 from app.schemas.schemas import (
     ExportExcelRequest,
     FetchStatsRequest,
@@ -84,8 +85,17 @@ def list_students(
     search: Optional[str] = Query(default=None),
     active_only: bool = Query(default=False),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
     query = db.query(Student).order_by(Student.id.asc())
+    if current_user:
+        if current_user.role == "teacher":
+            query = query.filter(Student.teacher_id == current_user.id)
+        elif current_user.role == "user":
+            query = query.filter(
+                (Student.owner_user_id == current_user.id)
+                | (func.lower(func.coalesce(Student.email, "")) == current_user.email.lower())
+            )
     if active_only:
         query = query.filter(Student.is_active.is_(True))
     if search and search.strip():
@@ -112,7 +122,11 @@ async def import_students(file: UploadFile = File(...), db: Session = Depends(ge
 
 
 @router.post("/students", response_model=StudentResponse, status_code=status.HTTP_201_CREATED)
-def create_student(payload: StudentCreate, db: Session = Depends(get_db)):
+def create_student(
+    payload: StudentCreate,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
     _check_duplicate_usernames(
         db,
         payload.atcoder_username,
@@ -120,13 +134,26 @@ def create_student(payload: StudentCreate, db: Session = Depends(get_db)):
         payload.codechef_username,
         payload.leetcode_username,
     )
+    teacher_id = None
+    owner_user_id = None
+    email_val = payload.email
+    if current_user:
+        if current_user.role == "teacher":
+            teacher_id = current_user.id
+        elif current_user.role == "user":
+            owner_user_id = current_user.id
+            teacher_id = current_user.teacher_id
+            if not email_val:
+                email_val = current_user.email
     student = Student(
         name=payload.name,
         atcoder_username=payload.atcoder_username,
         codeforces_username=payload.codeforces_username,
         codechef_username=payload.codechef_username,
         leetcode_username=payload.leetcode_username,
-        email=payload.email,
+        email=email_val,
+        teacher_id=teacher_id,
+        owner_user_id=owner_user_id,
         is_active=payload.is_active,
     )
     db.add(student)
@@ -190,6 +217,7 @@ async def fetch_stats(payload: FetchStatsRequest, db: Session = Depends(get_db))
 def read_all_stats(
     student_ids: Optional[str] = Query(default=None, description="Comma-separated student IDs"),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
     parsed_ids: Optional[List[int]] = None
     if student_ids:
@@ -197,6 +225,22 @@ def read_all_stats(
             parsed_ids = [int(x.strip()) for x in student_ids.split(",") if x.strip()]
         except ValueError:
             raise HTTPException(status_code=400, detail="student_ids must be comma-separated integers.")
+    if current_user and current_user.role in ("teacher", "user"):
+        allowed_q = db.query(Student.id)
+        if current_user.role == "teacher":
+            allowed_q = allowed_q.filter(Student.teacher_id == current_user.id)
+        else:
+            allowed_q = allowed_q.filter(
+                (Student.owner_user_id == current_user.id)
+                | (func.lower(func.coalesce(Student.email, "")) == current_user.email.lower())
+            )
+        allowed_ids = [r[0] for r in allowed_q.all()]
+        if parsed_ids is not None:
+            parsed_ids = [i for i in parsed_ids if i in set(allowed_ids)]
+        else:
+            parsed_ids = allowed_ids
+        if not parsed_ids:
+            return []
     return get_all_stats(db, parsed_ids)
 
 

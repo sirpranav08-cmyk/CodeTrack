@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import DashboardLayout from './layouts/DashboardLayout';
+import LoginPage from './components/LoginPage';
 import StudentModal from './components/StudentModal';
 import ImportStudentsModal from './components/ImportStudentsModal';
 import EditStatsModal from './components/EditStatsModal';
 import UserProfilesPage from './pages/UserProfilesPage';
 import ExportExcelPage from './pages/ExportExcelPage';
 import ViewTargetsPage from './pages/ViewTargetsPage';
-import { api } from './services/api';
+import AdminPanelPage from './pages/AdminPanelPage';
+import { api, getAuthToken, setAuthToken } from './services/api';
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+
   const [activeTab, setActiveTab] = useState('profiles');
   const [students, setStudents] = useState([]);
   const [statsRows, setStatsRows] = useState([]);
@@ -34,6 +39,31 @@ export default function App() {
   const [editingStatsRow, setEditingStatsRow] = useState(null);
   const [isSavingStats, setIsSavingStats] = useState(false);
 
+  // Restore saved session on mount
+  useEffect(() => {
+    let active = true;
+    const restoreSession = async () => {
+      const token = getAuthToken();
+      if (!token) {
+        if (active) setAuthChecking(false);
+        return;
+      }
+      try {
+        const me = await api.getMe();
+        if (active) setCurrentUser(me);
+      } catch {
+        setAuthToken('');
+        if (active) setCurrentUser(null);
+      } finally {
+        if (active) setAuthChecking(false);
+      }
+    };
+    restoreSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadAnalytics = useCallback(async (platform = platformFilter) => {
     const p = platform === 'all' ? '' : platform;
     const [ov, lb, rh] = await Promise.all([
@@ -47,6 +77,7 @@ export default function App() {
   }, [platformFilter]);
 
   const loadAllData = useCallback(async () => {
+    if (!currentUser) return;
     setIsLoading(true);
     try {
       const [studs, stats, targs] = await Promise.all([
@@ -68,15 +99,36 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [loadAnalytics]);
+  }, [currentUser, loadAnalytics]);
 
   useEffect(() => {
-    loadAllData();
-  }, [loadAllData]);
+    if (currentUser) {
+      loadAllData();
+    }
+  }, [currentUser, loadAllData]);
 
   useEffect(() => {
-    loadAnalytics(platformFilter);
-  }, [platformFilter, loadAnalytics]);
+    if (currentUser) {
+      loadAnalytics(platformFilter);
+    }
+  }, [currentUser, platformFilter, loadAnalytics]);
+
+  const handleAuthenticated = (user) => {
+    setCurrentUser(user);
+    setActiveTab('profiles');
+    setSelectedIds([]);
+  };
+
+  const handleLogout = () => {
+    setAuthToken('');
+    setCurrentUser(null);
+    setStudents([]);
+    setStatsRows([]);
+    setTargets([]);
+    setSelectedIds([]);
+    setFetchErrors([]);
+    setActiveTab('profiles');
+  };
 
   const filteredStatsRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -210,8 +262,25 @@ export default function App() {
     setTargets(targs);
   };
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#17172B] text-[#A5AEC4] flex items-center justify-center text-sm">
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginPage onAuthenticated={handleAuthenticated} />;
+  }
+
   return (
-    <DashboardLayout activeTab={activeTab} onTabChange={setActiveTab}>
+    <DashboardLayout
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      currentUser={currentUser}
+      onLogout={handleLogout}
+    >
       {activeTab === 'profiles' && (
         <UserProfilesPage
           students={students}
@@ -253,6 +322,10 @@ export default function App() {
           targets={targets}
           onRefreshTargets={handleRefreshTargets}
         />
+      )}
+
+      {activeTab === 'admin' && currentUser.role === 'admin' && (
+        <AdminPanelPage onMappingUpdated={loadAllData} />
       )}
 
       <EditStatsModal

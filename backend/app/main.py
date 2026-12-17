@@ -5,36 +5,74 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect, text
+from sqlalchemy import func, inspect, text
 
+from app.api.auth_routes import auth_router
 from app.api.routes import router
 from app.core.config import settings
-from app.database.session import Base, engine
+from app.core.security import hash_password
+from app.database.session import Base, SessionLocal, engine
+from app.models.models import AppUser
 
 
 def _ensure_student_columns():
-    """Safely add new platform username columns to existing deployments."""
+    """Safely add new columns to existing SQLite/PostgreSQL deployments."""
     inspector = inspect(engine)
     if "students" not in inspector.get_table_names():
         return
     existing_cols = {c["name"] for c in inspector.get_columns("students")}
-    new_cols = ["codechef_username", "leetcode_username"]
+    new_cols = {
+        "codechef_username": "VARCHAR(80)",
+        "leetcode_username": "VARCHAR(80)",
+        "teacher_id": "INTEGER",
+        "owner_user_id": "INTEGER",
+    }
     with engine.begin() as conn:
-        for col in new_cols:
+        for col, col_type in new_cols.items():
             if col not in existing_cols:
-                conn.execute(text(f"ALTER TABLE students ADD COLUMN {col} VARCHAR(80)"))
+                conn.execute(text(f"ALTER TABLE students ADD COLUMN {col} {col_type}"))
+
+
+def _seed_default_accounts():
+    """Ensure starter admin, multiple teachers, and demo user accounts exist."""
+    db = SessionLocal()
+    try:
+        def ensure_user(name: str, email: str, password: str, role: str, teacher_id=None) -> AppUser:
+            existing = db.query(AppUser).filter(func.lower(AppUser.email) == email.lower()).first()
+            if existing:
+                return existing
+            user = AppUser(
+                name=name,
+                email=email.lower(),
+                password_hash=hash_password(password),
+                role=role,
+                teacher_id=teacher_id,
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            return user
+
+        ensure_user("Admin", "admin@codetrack.com", "admin123", "admin")
+        t1 = ensure_user("Default Teacher", "teacher@codetrack.com", "teacher123", "teacher")
+        ensure_user("Teacher 2", "teacher2@codetrack.com", "teacher123", "teacher")
+        ensure_user("Teacher 3", "teacher3@codetrack.com", "teacher123", "teacher")
+        ensure_user("Demo Student", "user@codetrack.com", "user123", "user", teacher_id=t1.id)
+    finally:
+        db.close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     _ensure_student_columns()
+    _seed_default_accounts()
     yield
 
 
 app = FastAPI(
     title="CodeTrack — Competitive Programming Progress Tracker",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -46,6 +84,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(router)
 
 # Serve built React frontend when deployed as a single free web service

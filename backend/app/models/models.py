@@ -19,6 +19,22 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
+
+
+class AppUser(Base):
+    __tablename__ = "app_users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(120), nullable=False)
+    email = Column(String(255), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(20), nullable=False, index=True)  # admin | teacher | user
+    teacher_id = Column(Integer, ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    teacher = relationship("AppUser", remote_side=[id], backref="mapped_users")
+
+
 class Student(Base):
     __tablename__ = "students"
 
@@ -29,6 +45,8 @@ class Student(Base):
     codechef_username = Column(String(80), nullable=True, unique=True, index=True)
     leetcode_username = Column(String(80), nullable=True, unique=True, index=True)
     email = Column(String(255), nullable=True)
+    teacher_id = Column(Integer, ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True, index=True)
+    owner_user_id = Column(Integer, ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

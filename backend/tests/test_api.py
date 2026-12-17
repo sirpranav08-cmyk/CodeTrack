@@ -257,3 +257,115 @@ def test_import_students_csv_and_url_extraction(client):
     assert data["imported_students"][0]["atcoder_username"] == "lrv"
     assert data["imported_students"][0]["codeforces_username"] == "tourist"
     assert data["imported_students"][1]["codeforces_username"] == "kiran_cf"
+
+
+def test_auth_roles_teacher_mapping_and_admin_access(client):
+    # Register admin & two teachers
+    admin_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Super Admin", "email": "boss@codetrack.com", "password": "secret", "role": "admin"},
+    )
+    assert admin_reg.status_code == 201
+    admin_token = admin_reg.json()["token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    t1_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Teacher One", "email": "t1@codetrack.com", "password": "secret", "role": "teacher"},
+    )
+    assert t1_reg.status_code == 201
+    t1_id = t1_reg.json()["user"]["id"]
+    t1_headers = {"Authorization": f"Bearer {t1_reg.json()['token']}"}
+
+    t2_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Teacher Two", "email": "t2@codetrack.com", "password": "secret", "role": "teacher"},
+    )
+    assert t2_reg.status_code == 201
+    t2_id = t2_reg.json()["user"]["id"]
+    t2_headers = {"Authorization": f"Bearer {t2_reg.json()['token']}"}
+
+    # Public teacher list
+    teachers = client.get("/api/auth/teachers").json()
+    assert len(teachers) == 2
+
+    # User registration without teacher_id must fail
+    bad_user = client.post(
+        "/api/auth/register",
+        json={"name": "No Teacher", "email": "nt@codetrack.com", "password": "secret", "role": "user"},
+    )
+    assert bad_user.status_code == 400
+
+    # User registers mapped to Teacher One
+    u1_reg = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Student One",
+            "email": "s1@codetrack.com",
+            "password": "secret",
+            "role": "user",
+            "teacher_id": t1_id,
+        },
+    )
+    assert u1_reg.status_code == 201
+    u1_id = u1_reg.json()["user"]["id"]
+    u1_headers = {"Authorization": f"Bearer {u1_reg.json()['token']}"}
+    assert u1_reg.json()["user"]["teacher_name"] == "Teacher One"
+
+    # Student One adds their own CP profile -> auto-mapped to Teacher One
+    s_create = client.post(
+        "/api/students",
+        json={"name": "Student One", "codeforces_username": "s1_cf", "email": "s1@codetrack.com"},
+        headers=u1_headers,
+    )
+    assert s_create.status_code == 201
+
+    # Teacher One sees Student One; Teacher Two sees 0; Admin sees Student One
+    assert len(client.get("/api/students", headers=t1_headers).json()) == 1
+    assert len(client.get("/api/students", headers=t2_headers).json()) == 0
+    assert len(client.get("/api/students", headers=admin_headers).json()) == 1
+
+    # Non-admin cannot access /api/auth/users
+    assert client.get("/api/auth/users", headers=t1_headers).status_code == 403
+    assert len(client.get("/api/auth/users", headers=admin_headers).json()) == 4
+
+    # Admin reassigns Student One to Teacher Two
+    reassign = client.put(
+        f"/api/auth/users/{u1_id}/assign-teacher",
+        json={"teacher_id": t2_id},
+        headers=admin_headers,
+    )
+    assert reassign.status_code == 200
+    assert reassign.json()["teacher_name"] == "Teacher Two"
+    assert len(client.get("/api/students", headers=t1_headers).json()) == 0
+    assert len(client.get("/api/students", headers=t2_headers).json()) == 1
+
+    # On login, user selecting Teacher One remaps back to Teacher One
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "s1@codetrack.com", "password": "secret", "role": "user", "teacher_id": t1_id},
+    )
+    assert login_res.status_code == 200
+    assert login_res.json()["user"]["teacher_name"] == "Teacher One"
+    assert len(client.get("/api/students", headers=t1_headers).json()) == 1
+
+    # Admin can create and delete additional teachers directly
+    t3_res = client.post(
+        "/api/auth/teachers",
+        json={"name": "Teacher Three", "email": "t3@codetrack.com", "password": "secret"},
+        headers=admin_headers,
+    )
+    assert t3_res.status_code == 201
+    t3_id = t3_res.json()["id"]
+    assert len(client.get("/api/auth/teachers").json()) == 3
+
+    # Non-admin cannot create or delete teachers
+    assert client.post(
+        "/api/auth/teachers",
+        json={"name": "Rogue", "email": "rogue@codetrack.com", "password": "secret"},
+        headers=t1_headers,
+    ).status_code == 403
+
+    del_res = client.delete(f"/api/auth/teachers/{t3_id}", headers=admin_headers)
+    assert del_res.status_code == 200
+    assert len(client.get("/api/auth/teachers").json()) == 2
