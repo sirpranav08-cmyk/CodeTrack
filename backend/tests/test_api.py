@@ -369,3 +369,76 @@ def test_auth_roles_teacher_mapping_and_admin_access(client):
     del_res = client.delete(f"/api/auth/teachers/{t3_id}", headers=admin_headers)
     assert del_res.status_code == 200
     assert len(client.get("/api/auth/teachers").json()) == 2
+
+
+def test_student_registration_with_profile_urls_and_strict_scoping(client):
+    # Create two teachers
+    t1 = client.post(
+        "/api/auth/register",
+        json={"name": "Prof A", "email": "profa@codetrack.com", "password": "secret", "role": "teacher"},
+    ).json()
+    t1_id = t1["user"]["id"]
+    t1_headers = {"Authorization": f"Bearer {t1['token']}"}
+
+    t2 = client.post(
+        "/api/auth/register",
+        json={"name": "Prof B", "email": "profb@codetrack.com", "password": "secret", "role": "teacher"},
+    ).json()
+    t2_id = t2["user"]["id"]
+    t2_headers = {"Authorization": f"Bearer {t2['token']}"}
+
+    # Student 1 registers with all 4 profile URLs mapped to Prof A
+    s1 = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Pranav",
+            "email": "pranav@example.com",
+            "password": "secret",
+            "role": "user",
+            "teacher_id": t1_id,
+            "leetcode_profile": "https://leetcode.com/u/pranav_lc",
+            "codechef_profile": "https://www.codechef.com/users/pranav_cc",
+            "atcoder_profile": "https://atcoder.jp/users/pranav_ac",
+            "codeforces_profile": "https://codeforces.com/profile/pranav_cf",
+        },
+    )
+    assert s1.status_code == 201, s1.text
+    s1_headers = {"Authorization": f"Bearer {s1.json()['token']}"}
+
+    # Student 2 registers mapped to Prof B
+    s2 = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Karthik",
+            "email": "karthik@example.com",
+            "password": "secret",
+            "role": "user",
+            "teacher_id": t2_id,
+            "leetcode_profile": "karthik_lc",
+        },
+    )
+    assert s2.status_code == 201, s2.text
+    s2_headers = {"Authorization": f"Bearer {s2.json()['token']}"}
+
+    # Student 1 sees only their own profile with extracted handles
+    s1_list = client.get("/api/students", headers=s1_headers).json()
+    assert len(s1_list) == 1
+    assert s1_list[0]["leetcode_username"] == "pranav_lc"
+    assert s1_list[0]["codechef_username"] == "pranav_cc"
+    assert s1_list[0]["atcoder_username"] == "pranav_ac"
+    assert s1_list[0]["codeforces_username"] == "pranav_cf"
+
+    # Student 2 sees only Karthik
+    s2_list = client.get("/api/students", headers=s2_headers).json()
+    assert len(s2_list) == 1
+    assert s2_list[0]["name"] == "Karthik"
+
+    # Prof A sees only Pranav; Prof B sees only Karthik
+    assert [x["name"] for x in client.get("/api/students", headers=t1_headers).json()] == ["Pranav"]
+    assert [x["name"] for x in client.get("/api/students", headers=t2_headers).json()] == ["Karthik"]
+
+    # Prof A cannot access Prof B's student stats
+    s2_student_id = s2_list[0]["id"]
+    assert client.get(f"/api/stats/{s2_student_id}", headers=t1_headers).status_code == 403
+    assert client.put(f"/api/students/{s2_student_id}", json={"name": "Hack"}, headers=t1_headers).status_code == 403
+    assert client.delete(f"/api/students/{s1_list[0]['id']}", headers=s1_headers).status_code == 403

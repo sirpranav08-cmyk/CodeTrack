@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.database.session import get_db
 from app.models.models import AppUser, Student
+from app.services.import_service import _extract_handle
+from app.services.target_service import seed_default_targets_for_student
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -34,6 +36,10 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=4, max_length=128)
     role: Literal["admin", "teacher", "user"] = "user"
     teacher_id: Optional[int] = None
+    leetcode_profile: Optional[str] = None
+    codechef_profile: Optional[str] = None
+    atcoder_profile: Optional[str] = None
+    codeforces_profile: Optional[str] = None
 
     @field_validator("name", "email")
     @classmethod
@@ -55,6 +61,17 @@ class LoginRequest(BaseModel):
 
 class AssignTeacherRequest(BaseModel):
     teacher_id: Optional[int] = None
+
+
+class CreateTeacherRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=4, max_length=128)
+
+    @field_validator("name", "email")
+    @classmethod
+    def strip_teacher_fields(cls, v: str) -> str:
+        return v.strip()
 
 
 def _serialize_user(db: Session, u: AppUser) -> UserOut:
@@ -117,6 +134,46 @@ def list_public_teachers(db: Session = Depends(get_db)):
     return [TeacherPublicOut(id=t.id, name=t.name, email=t.email) for t in teachers]
 
 
+@auth_router.post("/teachers", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def admin_create_teacher(
+    payload: CreateTeacherRequest,
+    _admin: AppUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    email_norm = payload.email.lower()
+    if db.query(AppUser).filter(func.lower(AppUser.email) == email_norm).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    teacher = AppUser(
+        name=payload.name,
+        email=email_norm,
+        password_hash=hash_password(payload.password),
+        role="teacher",
+        teacher_id=None,
+    )
+    db.add(teacher)
+    db.commit()
+    db.refresh(teacher)
+    return _serialize_user(db, teacher)
+
+
+@auth_router.delete("/teachers/{teacher_id}")
+def admin_delete_teacher(
+    teacher_id: int,
+    _admin: AppUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    teacher = db.query(AppUser).filter(AppUser.id == teacher_id, AppUser.role == "teacher").first()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="Teacher not found.")
+
+    db.query(AppUser).filter(AppUser.teacher_id == teacher_id).update({"teacher_id": None}, synchronize_session=False)
+    db.query(Student).filter(Student.teacher_id == teacher_id).update({"teacher_id": None}, synchronize_session=False)
+    db.delete(teacher)
+    db.commit()
+    return {"deleted": True, "teacher_id": teacher_id}
+
+
 @auth_router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     email_norm = payload.email.lower()
@@ -126,7 +183,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     teacher_id: Optional[int] = None
     if payload.role == "user":
         if not payload.teacher_id:
-            raise HTTPException(status_code=400, detail="Users must select a teacher.")
+            raise HTTPException(status_code=400, detail="Students must select a teacher.")
         teacher = (
             db.query(AppUser)
             .filter(AppUser.id == payload.teacher_id, AppUser.role == "teacher")
@@ -147,6 +204,47 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
+    # Automatically create or link the student's profile row with their CP profile URLs/usernames
+    if user.role == "user":
+        lc_handle = _extract_handle(payload.leetcode_profile, "leetcode") if payload.leetcode_profile else None
+        cc_handle = _extract_handle(payload.codechef_profile, "codechef") if payload.codechef_profile else None
+        ac_handle = _extract_handle(payload.atcoder_profile, "atcoder") if payload.atcoder_profile else None
+        cf_handle = _extract_handle(payload.codeforces_profile, "codeforces") if payload.codeforces_profile else None
+
+        existing_student = (
+            db.query(Student)
+            .filter(func.lower(func.coalesce(Student.email, "")) == email_norm)
+            .first()
+        )
+        if existing_student:
+            existing_student.owner_user_id = user.id
+            existing_student.teacher_id = teacher_id
+            if lc_handle and not existing_student.leetcode_username:
+                existing_student.leetcode_username = lc_handle
+            if cc_handle and not existing_student.codechef_username:
+                existing_student.codechef_username = cc_handle
+            if ac_handle and not existing_student.atcoder_username:
+                existing_student.atcoder_username = ac_handle
+            if cf_handle and not existing_student.codeforces_username:
+                existing_student.codeforces_username = cf_handle
+            db.commit()
+        elif any([lc_handle, cc_handle, ac_handle, cf_handle]):
+            student = Student(
+                name=user.name,
+                email=email_norm,
+                leetcode_username=lc_handle,
+                codechef_username=cc_handle,
+                atcoder_username=ac_handle,
+                codeforces_username=cf_handle,
+                owner_user_id=user.id,
+                teacher_id=teacher_id,
+                is_active=True,
+            )
+            db.add(student)
+            db.commit()
+            db.refresh(student)
+            seed_default_targets_for_student(db, student.id)
+
     token = create_access_token({"sub": str(user.id), "role": user.role})
     return {"token": token, "user": _serialize_user(db, user)}
 
@@ -163,7 +261,6 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail=f"This account is registered as '{user.role}', not '{payload.role}'.",
         )
 
-    # When a student/user logs in, require & persist teacher mapping
     if user.role == "user":
         selected_tid = payload.teacher_id or user.teacher_id
         if not selected_tid:
@@ -179,7 +276,6 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         if not teacher:
             raise HTTPException(status_code=400, detail="Selected teacher not found.")
         user.teacher_id = teacher.id
-        # Map any matching student record(s) owned by or matching this user's email to the teacher
         db.query(Student).filter(
             (Student.owner_user_id == user.id) | (func.lower(func.coalesce(Student.email, "")) == user.email.lower())
         ).update({"teacher_id": teacher.id, "owner_user_id": user.id}, synchronize_session=False)
@@ -236,55 +332,3 @@ def assign_teacher_to_user(
     db.commit()
     db.refresh(target_user)
     return _serialize_user(db, target_user)
-
-
-class CreateTeacherRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=120)
-    email: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=4, max_length=128)
-
-    @field_validator("name", "email")
-    @classmethod
-    def strip_teacher_fields(cls, v: str) -> str:
-        return v.strip()
-
-
-@auth_router.post("/teachers", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def admin_create_teacher(
-    payload: CreateTeacherRequest,
-    _admin: AppUser = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    email_norm = payload.email.lower()
-    if db.query(AppUser).filter(func.lower(AppUser.email) == email_norm).first():
-        raise HTTPException(status_code=409, detail="An account with this email already exists.")
-
-    teacher = AppUser(
-        name=payload.name,
-        email=email_norm,
-        password_hash=hash_password(payload.password),
-        role="teacher",
-        teacher_id=None,
-    )
-    db.add(teacher)
-    db.commit()
-    db.refresh(teacher)
-    return _serialize_user(db, teacher)
-
-
-@auth_router.delete("/teachers/{teacher_id}")
-def admin_delete_teacher(
-    teacher_id: int,
-    _admin: AppUser = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    teacher = db.query(AppUser).filter(AppUser.id == teacher_id, AppUser.role == "teacher").first()
-    if not teacher:
-        raise HTTPException(status_code=404, detail="Teacher not found.")
-
-    # Safely unassign users and students mapped to this teacher
-    db.query(AppUser).filter(AppUser.teacher_id == teacher_id).update({"teacher_id": None}, synchronize_session=False)
-    db.query(Student).filter(Student.teacher_id == teacher_id).update({"teacher_id": None}, synchronize_session=False)
-    db.delete(teacher)
-    db.commit()
-    return {"deleted": True, "teacher_id": teacher_id}

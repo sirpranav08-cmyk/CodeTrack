@@ -12,7 +12,7 @@ from app.api.routes import router
 from app.core.config import settings
 from app.core.security import hash_password
 from app.database.session import Base, SessionLocal, engine
-from app.models.models import AppUser
+from app.models.models import AppUser, Student
 
 
 def _ensure_student_columns():
@@ -34,30 +34,52 @@ def _ensure_student_columns():
 
 
 def _seed_default_accounts():
-    """Ensure starter admin, multiple teachers, and demo user accounts exist."""
+    """Ensure starter Admin exists and remove legacy test teacher/user accounts."""
     db = SessionLocal()
     try:
-        def ensure_user(name: str, email: str, password: str, role: str, teacher_id=None) -> AppUser:
-            existing = db.query(AppUser).filter(func.lower(AppUser.email) == email.lower()).first()
-            if existing:
-                return existing
-            user = AppUser(
-                name=name,
-                email=email.lower(),
-                password_hash=hash_password(password),
-                role=role,
-                teacher_id=teacher_id,
+        # Remove old demo/test teacher & user accounts if present in an existing DB
+        test_emails = [
+            "teacher@codetrack.com",
+            "teacher2@codetrack.com",
+            "teacher3@codetrack.com",
+            "user@codetrack.com",
+        ]
+        test_accounts = (
+            db.query(AppUser)
+            .filter(func.lower(AppUser.email).in_(test_emails))
+            .all()
+        )
+        if test_accounts:
+            test_ids = [u.id for u in test_accounts]
+            db.query(AppUser).filter(AppUser.teacher_id.in_(test_ids)).update(
+                {"teacher_id": None}, synchronize_session=False
             )
-            db.add(user)
+            db.query(Student).filter(Student.teacher_id.in_(test_ids)).update(
+                {"teacher_id": None}, synchronize_session=False
+            )
+            db.query(Student).filter(Student.owner_user_id.in_(test_ids)).update(
+                {"owner_user_id": None}, synchronize_session=False
+            )
+            for acc in test_accounts:
+                db.delete(acc)
             db.commit()
-            db.refresh(user)
-            return user
 
-        ensure_user("Admin", "admin@codetrack.com", "admin123", "admin")
-        t1 = ensure_user("Default Teacher", "teacher@codetrack.com", "teacher123", "teacher")
-        ensure_user("Teacher 2", "teacher2@codetrack.com", "teacher123", "teacher")
-        ensure_user("Teacher 3", "teacher3@codetrack.com", "teacher123", "teacher")
-        ensure_user("Demo Student", "user@codetrack.com", "user123", "user", teacher_id=t1.id)
+        # Keep only the starter Admin account so real teachers/users can be created cleanly
+        existing_admin = (
+            db.query(AppUser)
+            .filter(func.lower(AppUser.email) == "admin@codetrack.com")
+            .first()
+        )
+        if not existing_admin:
+            db.add(
+                AppUser(
+                    name="Admin",
+                    email="admin@codetrack.com",
+                    password_hash=hash_password("admin123"),
+                    role="admin",
+                )
+            )
+            db.commit()
     finally:
         db.close()
 

@@ -3,25 +3,20 @@ import {
   AlertCircle,
   Code2,
   GraduationCap,
+  Link2,
   Lock,
+  LogIn,
   Mail,
   ShieldCheck,
   User,
   UserPlus,
-  LogIn,
 } from 'lucide-react';
 import { api, setAuthToken } from '../services/api';
 
 const ROLES = [
-  { id: 'user', label: 'User (Student)', icon: User, desc: 'Mapped to a teacher' },
-  { id: 'teacher', label: 'Teacher', icon: GraduationCap, desc: 'Manage mapped students' },
+  { id: 'user', label: 'User (Student)', icon: User, desc: 'Mapped to a teacher; see only your own details' },
+  { id: 'teacher', label: 'Teacher', icon: GraduationCap, desc: 'View students who selected you' },
   { id: 'admin', label: 'Admin', icon: ShieldCheck, desc: 'Access all users & teachers' },
-];
-
-const DEMO_ACCOUNTS = [
-  { role: 'user', label: 'User', email: 'user@codetrack.com', pass: 'user123' },
-  { role: 'teacher', label: 'Teacher', email: 'teacher@codetrack.com', pass: 'teacher123' },
-  { role: 'admin', label: 'Admin', email: 'admin@codetrack.com', pass: 'admin123' },
 ];
 
 export default function LoginPage({ onAuthenticated }) {
@@ -31,6 +26,13 @@ export default function LoginPage({ onAuthenticated }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [teacherId, setTeacherId] = useState('');
+
+  // Coding profile URLs/usernames captured on Student registration
+  const [leetcodeProfile, setLeetcodeProfile] = useState('');
+  const [codechefProfile, setCodechefProfile] = useState('');
+  const [atcoderProfile, setAtcoderProfile] = useState('');
+  const [codeforcesProfile, setCodeforcesProfile] = useState('');
+
   const [teachers, setTeachers] = useState([]);
   const [loadingTeachers, setLoadingTeachers] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -59,23 +61,12 @@ export default function LoginPage({ onAuthenticated }) {
     };
   }, []);
 
-  const handleQuickFill = (acc) => {
-    setMode('login');
-    setRole(acc.role);
-    setEmail(acc.email);
-    setPassword(acc.pass);
-    setError('');
-    if (acc.role === 'user' && teachers.length > 0 && !teacherId) {
-      setTeacherId(String(teachers[0].id));
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
     if (role === 'user' && !teacherId) {
-      setError('Please select a teacher to map your account.');
+      setError('Please select a teacher. If none appear yet, ask your admin or register a teacher first.');
       return;
     }
 
@@ -83,13 +74,20 @@ export default function LoginPage({ onAuthenticated }) {
     try {
       let res;
       if (mode === 'register') {
-        res = await api.register({
+        const payload = {
           name: name.trim(),
           email: email.trim(),
           password,
           role,
           teacher_id: role === 'user' ? Number(teacherId) : null,
-        });
+        };
+        if (role === 'user') {
+          payload.leetcode_profile = leetcodeProfile.trim() || null;
+          payload.codechef_profile = codechefProfile.trim() || null;
+          payload.atcoder_profile = atcoderProfile.trim() || null;
+          payload.codeforces_profile = codeforcesProfile.trim() || null;
+        }
+        res = await api.register(payload);
       } else {
         res = await api.login({
           email: email.trim(),
@@ -264,7 +262,7 @@ export default function LoginPage({ onAuthenticated }) {
                       {loadingTeachers
                         ? 'Loading teachers...'
                         : teachers.length === 0
-                        ? 'No teachers available yet'
+                        ? 'No teachers registered yet'
                         : '-- Choose your teacher --'}
                     </option>
                     {teachers.map((t) => (
@@ -277,6 +275,68 @@ export default function LoginPage({ onAuthenticated }) {
                 <p className="text-[11px] text-[#A5AEC4] mt-1">
                   Your student details will be mapped to the selected teacher.
                 </p>
+              </div>
+            )}
+
+            {/* Profile URLs captured during Student Registration */}
+            {mode === 'register' && role === 'user' && (
+              <div className="pt-2 border-t border-[#2A355B] space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#A5AEC4]">
+                  <Link2 className="w-3.5 h-3.5 text-[#66A3F5]" />
+                  Coding Profile URLs / Usernames
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-[#A5AEC4] mb-1">
+                    LeetCode Profile URL or Username
+                  </label>
+                  <input
+                    type="text"
+                    value={leetcodeProfile}
+                    onChange={(e) => setLeetcodeProfile(e.target.value)}
+                    placeholder="https://leetcode.com/u/username"
+                    className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl px-3 py-2 text-xs text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-[#A5AEC4] mb-1">
+                    CodeChef Profile URL or Username
+                  </label>
+                  <input
+                    type="text"
+                    value={codechefProfile}
+                    onChange={(e) => setCodechefProfile(e.target.value)}
+                    placeholder="https://www.codechef.com/users/username"
+                    className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl px-3 py-2 text-xs text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-[#A5AEC4] mb-1">
+                    AtCoder Profile URL or Username
+                  </label>
+                  <input
+                    type="text"
+                    value={atcoderProfile}
+                    onChange={(e) => setAtcoderProfile(e.target.value)}
+                    placeholder="https://atcoder.jp/users/username"
+                    className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl px-3 py-2 text-xs text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-[#A5AEC4] mb-1">
+                    Codeforces Profile URL or Username
+                  </label>
+                  <input
+                    type="text"
+                    value={codeforcesProfile}
+                    onChange={(e) => setCodeforcesProfile(e.target.value)}
+                    placeholder="https://codeforces.com/profile/handle"
+                    className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl px-3 py-2 text-xs text-white placeholder-[#6D7794] focus:outline-none focus:border-[#3677C8]"
+                  />
+                </div>
               </div>
             )}
 
@@ -302,26 +362,22 @@ export default function LoginPage({ onAuthenticated }) {
             </button>
           </form>
 
-          {/* Starter Accounts */}
+          {/* Admin Setup Note (no test teacher/user accounts) */}
           <div className="mt-5 pt-4 border-t border-[#2A355B]">
-            <p className="text-[11px] uppercase tracking-wide text-[#A5AEC4] mb-2 font-medium">
-              Quick Demo Credentials (Click to fill)
-            </p>
-            <div className="space-y-1.5">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.role}
-                  type="button"
-                  onClick={() => handleQuickFill(acc)}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#17172B] border border-[#2A355B] hover:border-[#3677C8]/60 text-xs transition"
-                >
-                  <span className="font-semibold text-[#F5F5F5]">{acc.label}</span>
-                  <span className="text-[#A5AEC4] font-mono">
-                    {acc.email} / {acc.pass}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setRole('admin');
+                setEmail('admin@codetrack.com');
+                setPassword('admin123');
+                setError('');
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#17172B] border border-[#2A355B] hover:border-[#3677C8]/60 text-xs transition"
+            >
+              <span className="font-semibold text-[#F5F5F5]">Admin Login</span>
+              <span className="text-[#A5AEC4] font-mono">admin@codetrack.com / admin123</span>
+            </button>
           </div>
         </div>
       </div>

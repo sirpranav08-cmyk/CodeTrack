@@ -6,9 +6,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.auth_routes import get_optional_user
 from app.database.session import get_db
 from app.exporters.excel_exporter import generate_excel_workbook
-from app.api.auth_routes import get_optional_user
 from app.models.models import AppUser, AtCoderStatistic, CodeChefStatistic, CodeforcesStatistic, LeetCodeStatistic, Student, Target
 from app.schemas.schemas import (
     ExportExcelRequest,
@@ -38,6 +38,34 @@ from app.services.target_service import (
 )
 
 router = APIRouter(prefix="/api")
+
+
+def _allowed_student_ids(db: Session, current_user: Optional[AppUser]) -> Optional[List[int]]:
+    """Return allowed Student IDs for teacher/user, or None for admin/unauthenticated."""
+    if not current_user or current_user.role == "admin":
+        return None
+    q = db.query(Student.id)
+    if current_user.role == "teacher":
+        q = q.filter(Student.teacher_id == current_user.id)
+    else:
+        q = q.filter(
+            (Student.owner_user_id == current_user.id)
+            | (func.lower(func.coalesce(Student.email, "")) == current_user.email.lower())
+        )
+    return [r[0] for r in q.all()]
+
+
+def _assert_student_access(db: Session, student_id: int, current_user: Optional[AppUser]) -> Student:
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is not None and student.id not in set(allowed):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this student record.",
+        )
+    return student
 
 
 @router.get("/health")
@@ -88,14 +116,11 @@ def list_students(
     current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
     query = db.query(Student).order_by(Student.id.asc())
-    if current_user:
-        if current_user.role == "teacher":
-            query = query.filter(Student.teacher_id == current_user.id)
-        elif current_user.role == "user":
-            query = query.filter(
-                (Student.owner_user_id == current_user.id)
-                | (func.lower(func.coalesce(Student.email, "")) == current_user.email.lower())
-            )
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is not None:
+        if not allowed:
+            return []
+        query = query.filter(Student.id.in_(allowed))
     if active_only:
         query = query.filter(Student.is_active.is_(True))
     if search and search.strip():
@@ -111,12 +136,25 @@ def list_students(
 
 
 @router.post("/students/import")
-async def import_students(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def import_students(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    if current_user and current_user.role == "user":
+        raise HTTPException(status_code=403, detail="Only teachers and admins can bulk import students.")
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     try:
-        return import_students_from_bytes(db, content, file.filename or "upload.xlsx")
+        result = import_students_from_bytes(db, content, file.filename or "upload.xlsx")
+        if current_user and current_user.role == "teacher" and result.get("imported_students"):
+            ids = [s["id"] for s in result["imported_students"]]
+            db.query(Student).filter(Student.id.in_(ids)).update(
+                {"teacher_id": current_user.id}, synchronize_session=False
+            )
+            db.commit()
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -164,10 +202,13 @@ def create_student(
 
 
 @router.put("/students/{student_id}", response_model=StudentResponse)
-def update_student(student_id: int, payload: StudentUpdate, db: Session = Depends(get_db)):
-    student = db.query(Student).filter(Student.id == student_id).first()
-    if not student:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+def update_student(
+    student_id: int,
+    payload: StudentUpdate,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    student = _assert_student_access(db, student_id, current_user)
 
     data = payload.model_dump(exclude_unset=True)
     new_ac = data.get("atcoder_username", student.atcoder_username)
@@ -191,10 +232,14 @@ def update_student(student_id: int, payload: StudentUpdate, db: Session = Depend
 
 
 @router.delete("/students/{student_id}", status_code=status.HTTP_200_OK)
-def delete_student(student_id: int, db: Session = Depends(get_db)):
-    student = db.query(Student).filter(Student.id == student_id).first()
-    if not student:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
+def delete_student(
+    student_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    student = _assert_student_access(db, student_id, current_user)
+    if current_user and current_user.role == "user":
+        raise HTTPException(status_code=403, detail="Students cannot delete profile records.")
     db.delete(student)
     db.commit()
     return {"deleted": True, "id": student_id}
@@ -205,10 +250,19 @@ def delete_student(student_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.post("/stats/fetch", response_model=FetchStatsResponse)
-async def fetch_stats(payload: FetchStatsRequest, db: Session = Depends(get_db)):
+async def fetch_stats(
+    payload: FetchStatsRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    allowed = _allowed_student_ids(db, current_user)
+    target_ids = payload.student_ids
+    if allowed is not None:
+        allowed_set = set(allowed)
+        target_ids = [i for i in target_ids if i in allowed_set]
     return await fetch_and_persist_stats(
         db=db,
-        student_ids=payload.student_ids,
+        student_ids=target_ids,
         force_refresh=payload.force_refresh,
     )
 
@@ -225,27 +279,24 @@ def read_all_stats(
             parsed_ids = [int(x.strip()) for x in student_ids.split(",") if x.strip()]
         except ValueError:
             raise HTTPException(status_code=400, detail="student_ids must be comma-separated integers.")
-    if current_user and current_user.role in ("teacher", "user"):
-        allowed_q = db.query(Student.id)
-        if current_user.role == "teacher":
-            allowed_q = allowed_q.filter(Student.teacher_id == current_user.id)
-        else:
-            allowed_q = allowed_q.filter(
-                (Student.owner_user_id == current_user.id)
-                | (func.lower(func.coalesce(Student.email, "")) == current_user.email.lower())
-            )
-        allowed_ids = [r[0] for r in allowed_q.all()]
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is not None:
         if parsed_ids is not None:
-            parsed_ids = [i for i in parsed_ids if i in set(allowed_ids)]
+            parsed_ids = [i for i in parsed_ids if i in set(allowed)]
         else:
-            parsed_ids = allowed_ids
+            parsed_ids = allowed
         if not parsed_ids:
             return []
     return get_all_stats(db, parsed_ids)
 
 
 @router.get("/stats/{student_id}", response_model=StudentCombinedStats)
-def read_student_stats(student_id: int, db: Session = Depends(get_db)):
+def read_student_stats(
+    student_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    _assert_student_access(db, student_id, current_user)
     items = get_all_stats(db, [student_id])
     if not items:
         raise HTTPException(status_code=404, detail="Student not found.")
@@ -257,10 +308,9 @@ def update_student_stats(
     student_id: int,
     payload: ManualStatsUpdate,
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
-    student = db.query(Student).filter(Student.id == student_id).first()
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found.")
+    _assert_student_access(db, student_id, current_user)
 
     now = datetime.now(timezone.utc)
 
@@ -269,8 +319,7 @@ def update_student_stats(
         if not ac_row:
             ac_row = AtCoderStatistic(student_id=student_id)
             db.add(ac_row)
-        ac_data = payload.atcoder.model_dump(exclude_unset=True)
-        for k, v in ac_data.items():
+        for k, v in payload.atcoder.model_dump(exclude_unset=True).items():
             setattr(ac_row, k, v)
         ac_row.last_error = None
         ac_row.last_updated = now
@@ -280,8 +329,7 @@ def update_student_stats(
         if not cf_row:
             cf_row = CodeforcesStatistic(student_id=student_id)
             db.add(cf_row)
-        cf_data = payload.codeforces.model_dump(exclude_unset=True)
-        for k, v in cf_data.items():
+        for k, v in payload.codeforces.model_dump(exclude_unset=True).items():
             setattr(cf_row, k, v)
         cf_row.last_error = None
         cf_row.last_updated = now
@@ -319,15 +367,27 @@ def get_targets(
     student_id: Optional[int] = Query(default=None),
     platform: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is not None:
+        if not allowed:
+            return []
+        if student_id is not None and student_id not in set(allowed):
+            return []
+        all_items = list_targets_with_progress(db, student_id=student_id, platform=platform)
+        allowed_set = set(allowed)
+        return [t for t in all_items if t.student_id in allowed_set]
     return list_targets_with_progress(db, student_id=student_id, platform=platform)
 
 
 @router.post("/targets", response_model=TargetProgressOut, status_code=status.HTTP_201_CREATED)
-def create_or_upsert_target(payload: TargetCreate, db: Session = Depends(get_db)):
-    student = db.query(Student).filter(Student.id == payload.student_id).first()
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found.")
+def create_or_upsert_target(
+    payload: TargetCreate,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    student = _assert_student_access(db, payload.student_id, current_user)
 
     existing = (
         db.query(Target)
@@ -357,8 +417,16 @@ def create_or_upsert_target(payload: TargetCreate, db: Session = Depends(get_db)
 
 
 @router.post("/targets/bulk", response_model=List[TargetProgressOut])
-def bulk_upsert_targets(payload: TargetBulkUpsert, db: Session = Depends(get_db)):
-    students = db.query(Student).filter(Student.id.in_(payload.student_ids)).all()
+def bulk_upsert_targets(
+    payload: TargetBulkUpsert,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    allowed = _allowed_student_ids(db, current_user)
+    q = db.query(Student).filter(Student.id.in_(payload.student_ids))
+    if allowed is not None:
+        q = q.filter(Student.id.in_(allowed))
+    students = q.all()
     if not students:
         raise HTTPException(status_code=404, detail="No matching students found.")
 
@@ -392,10 +460,16 @@ def bulk_upsert_targets(payload: TargetBulkUpsert, db: Session = Depends(get_db)
 
 
 @router.put("/targets/{target_id}", response_model=TargetProgressOut)
-def update_target(target_id: int, payload: TargetUpdate, db: Session = Depends(get_db)):
+def update_target(
+    target_id: int,
+    payload: TargetUpdate,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found.")
+    _assert_student_access(db, target.student_id, current_user)
     target.target_count = payload.target_count
     db.commit()
     db.refresh(target)
@@ -403,10 +477,15 @@ def update_target(target_id: int, payload: TargetUpdate, db: Session = Depends(g
 
 
 @router.delete("/targets/{target_id}")
-def delete_target(target_id: int, db: Session = Depends(get_db)):
+def delete_target(
+    target_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found.")
+    _assert_student_access(db, target.student_id, current_user)
     db.delete(target)
     db.commit()
     return {"deleted": True, "id": target_id}
@@ -420,16 +499,45 @@ def delete_target(target_id: int, db: Session = Depends(get_db)):
 def analytics_overview(
     platform: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
-    return get_analytics_overview(db, platform=platform)
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is None:
+        return get_analytics_overview(db, platform=platform)
+    if not allowed:
+        return {
+            "total_students": 0,
+            "active_students": 0,
+            "total_solved_combined": 0,
+            "highest_atcoder_rating": 0,
+            "highest_codeforces_rating": 0,
+            "highest_codechef_rating": 0,
+            "highest_leetcode_rating": 0,
+        }
+    stats = get_all_stats(db, allowed)
+    return {
+        "total_students": len(stats),
+        "active_students": sum(1 for s in stats if s.student.is_active),
+        "total_solved_combined": sum(s.combined_total_solved for s in stats),
+        "highest_atcoder_rating": max((s.atcoder.highest_rating or 0 for s in stats), default=0),
+        "highest_codeforces_rating": max((s.codeforces.maximum_rating or 0 for s in stats), default=0),
+        "highest_codechef_rating": max((s.codechef.highest_rating or 0 for s in stats), default=0),
+        "highest_leetcode_rating": max((s.leetcode.highest_rating or 0 for s in stats), default=0),
+    }
 
 
 @router.get("/analytics/leaderboard")
 def analytics_leaderboard(
     platform: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
-    return get_leaderboard(db, platform=platform)
+    items = get_leaderboard(db, platform=platform)
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is None:
+        return items
+    allowed_set = set(allowed)
+    return [row for row in items if row["student_id"] in allowed_set]
 
 
 @router.get("/analytics/rating-history")
@@ -437,8 +545,18 @@ def analytics_rating_history(
     student_id: Optional[int] = Query(default=None),
     platform: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
 ):
-    return get_rating_history(db, student_id=student_id, platform=platform)
+    allowed = _allowed_student_ids(db, current_user)
+    if allowed is None:
+        return get_rating_history(db, student_id=student_id, platform=platform)
+    if not allowed:
+        return []
+    if student_id is not None and student_id not in set(allowed):
+        return []
+    items = get_rating_history(db, student_id=student_id, platform=platform)
+    allowed_set = set(allowed)
+    return [row for row in items if row.get("student_id") in allowed_set]
 
 
 # ---------------------------------------------------------------------------
@@ -446,10 +564,19 @@ def analytics_rating_history(
 # ---------------------------------------------------------------------------
 
 @router.post("/export/excel")
-def export_excel(payload: ExportExcelRequest, db: Session = Depends(get_db)):
+def export_excel(
+    payload: ExportExcelRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[AppUser] = Depends(get_optional_user),
+):
+    allowed = _allowed_student_ids(db, current_user)
+    export_ids = payload.student_ids
+    if allowed is not None:
+        allowed_set = set(allowed)
+        export_ids = [i for i in (export_ids or allowed) if i in allowed_set]
     buffer, filename = generate_excel_workbook(
         db=db,
-        student_ids=payload.student_ids,
+        student_ids=export_ids,
         export_date=payload.export_date,
         include_sheets=payload.include_sheets,
     )
