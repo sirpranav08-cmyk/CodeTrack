@@ -370,3 +370,32 @@ def assign_teacher_to_user(
     db.commit()
     db.refresh(target_user)
     return _serialize_user(db, target_user)
+
+
+@auth_router.delete("/users/{user_id}")
+def admin_delete_user(
+    user_id: int,
+    admin: AppUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if admin.id == user_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own admin account.")
+    target_user = db.query(AppUser).filter(AppUser.id == user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    if target_user.role == "teacher":
+        db.query(AppUser).filter(AppUser.teacher_id == user_id).update(
+            {"teacher_id": None}, synchronize_session=False
+        )
+        db.query(Student).filter(Student.teacher_id == user_id).update(
+            {"teacher_id": None}, synchronize_session=False
+        )
+    elif target_user.role == "user":
+        linked_students = db.query(Student).filter(Student.owner_user_id == user_id).all()
+        for s in linked_students:
+            db.delete(s)
+
+    db.delete(target_user)
+    db.commit()
+    return {"deleted": True, "user_id": user_id}

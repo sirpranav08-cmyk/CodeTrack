@@ -72,6 +72,8 @@ export const api = {
   register: (payload) =>
     request('/auth/register', { method: 'POST', body: JSON.stringify(payload), skipAuth: true }),
   getMe: () => request('/auth/me'),
+  deleteUser: (userId) =>
+    request(`/auth/users/${userId}`, { method: 'DELETE' }),
   getAllUsers: (role = '') => {
     const q = role ? `?role=${encodeURIComponent(role)}` : '';
     return request(`/auth/users${q}`);

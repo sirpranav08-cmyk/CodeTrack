@@ -90,6 +90,28 @@ export default function AdminPanelPage({ onMappingUpdated }) {
     }
   };
 
+  const handleDeleteUser = async (user) => {
+    if (
+      !window.confirm(
+        `Delete user "${user.name}" (${user.email})? This will also remove their linked student profile.`
+      )
+    ) {
+      return;
+    }
+    setError('');
+    setStatusMsg('');
+    try {
+      await api.deleteUser(user.id);
+      setStatusMsg(`Deleted user "${user.name}".`);
+      await loadUsers();
+      if (onMappingUpdated) {
+        await onMappingUpdated();
+      }
+    } catch (err) {
+      setError(err.message || 'Could not delete user.');
+    }
+  };
+
   const handleAssignTeacher = async (userId, teacherIdStr) => {
     setSavingId(userId);
     setError('');
@@ -292,12 +314,13 @@ export default function AdminPanelPage({ onMappingUpdated }) {
                 <th className="px-5 py-3">Email</th>
                 <th className="px-5 py-3">Role</th>
                 <th className="px-5 py-3">Assigned Teacher</th>
+                <th className="px-5 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#2A355B]">
               {users.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-5 py-6 text-center text-[#A5AEC4]">
+                  <td colSpan={5} className="px-5 py-6 text-center text-[#A5AEC4]">
                     {loading ? 'Loading users...' : 'No accounts found.'}
                   </td>
                 </tr>
@@ -334,6 +357,21 @@ export default function AdminPanelPage({ onMappingUpdated }) {
                             </option>
                           ))}
                         </select>
+                      ) : (
+                        <span className="text-xs text-[#6D7794]">—</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      {u.role !== 'admin' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUser(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 transition"
+                          title="Delete user"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
                       ) : (
                         <span className="text-xs text-[#6D7794]">—</span>
                       )}

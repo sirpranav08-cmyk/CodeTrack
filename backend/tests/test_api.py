@@ -351,3 +351,32 @@ def test_target_zero_counts_as_achieved(client, admin_headers):
     upd = client.put(f"/api/targets/{t_a['id']}", headers=admin_headers, json={"target_count": 0})
     assert upd.status_code == 200
     assert upd.json()["status"] == "achieved"
+
+
+def test_admin_delete_user(client, admin_headers):
+    teacher = client.post(
+        "/api/auth/teachers",
+        headers=admin_headers,
+        json={"name": "Prof Delete", "email": "pdel@codetrack.com", "password": "password123"},
+    ).json()
+    student = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Temp Student",
+            "email": "temp@example.com",
+            "password": "password123",
+            "role": "user",
+            "teacher_id": teacher["id"],
+            "leetcode_profile": "temp_lc",
+        },
+    ).json()
+    u_id = student["user"]["id"]
+
+    # Non-admin cannot delete users
+    s_headers = {"Authorization": f"Bearer {student['token']}"}
+    assert client.delete(f"/api/auth/users/{u_id}", headers=s_headers).status_code == 403
+
+    # Admin deletes user and their linked student row
+    assert client.delete(f"/api/auth/users/{u_id}", headers=admin_headers).status_code == 200
+    assert all(u["id"] != u_id for u in client.get("/api/auth/users", headers=admin_headers).json())
+    assert all(s["leetcode_username"] != "temp_lc" for s in client.get("/api/students", headers=admin_headers).json())
