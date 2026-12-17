@@ -27,13 +27,18 @@ function authHeaders(extra = {}) {
 }
 
 async function request(path, options = {}) {
+  const { skipAuth = false, ...fetchOptions } = options;
   const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
+    ...fetchOptions,
     headers: {
       'Content-Type': 'application/json',
-      ...authHeaders(options.headers || {}),
+      ...(skipAuth ? (fetchOptions.headers || {}) : authHeaders(fetchOptions.headers || {})),
     },
   });
+
+  if (res.status === 401 && !skipAuth && getAuthToken()) {
+    setAuthToken('');
+  }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
@@ -57,15 +62,15 @@ export const api = {
   health: () => request('/health'),
 
   // Auth & Role Management
-  getTeachers: () => request('/auth/teachers'),
+  getTeachers: () => request('/auth/teachers', { skipAuth: true }),
   createTeacher: (payload) =>
     request('/auth/teachers', { method: 'POST', body: JSON.stringify(payload) }),
   deleteTeacher: (teacherId) =>
     request(`/auth/teachers/${teacherId}`, { method: 'DELETE' }),
   login: (payload) =>
-    request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+    request('/auth/login', { method: 'POST', body: JSON.stringify(payload), skipAuth: true }),
   register: (payload) =>
-    request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+    request('/auth/register', { method: 'POST', body: JSON.stringify(payload), skipAuth: true }),
   getMe: () => request('/auth/me'),
   getAllUsers: (role = '') => {
     const q = role ? `?role=${encodeURIComponent(role)}` : '';
