@@ -6,32 +6,46 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.models import (
     AtCoderStatistic,
+    CodeChefStatistic,
     CodeforcesStatistic,
     ContestHistory,
+    LeetCodeStatistic,
     Student,
 )
 from app.schemas.schemas import (
     AtCoderStatOut,
+    CodeChefStatOut,
     CodeforcesStatOut,
     FetchStatsResponse,
     FetchStudentResult,
+    LeetCodeStatOut,
     StudentCombinedStats,
     StudentResponse,
 )
 from app.services.atcoder_service import fetch_atcoder_user_stats
+from app.services.codechef_service import fetch_codechef_user_stats
 from app.services.codeforces_service import fetch_codeforces_user_stats
+from app.services.leetcode_service import fetch_leetcode_user_stats
 
 
 def build_student_combined_stats(student: Student) -> StudentCombinedStats:
     ac = AtCoderStatOut.model_validate(student.atcoder_stats) if student.atcoder_stats else None
     cf = CodeforcesStatOut.model_validate(student.codeforces_stats) if student.codeforces_stats else None
-    ac_total = ac.total_solved if ac else 0
-    cf_total = cf.total_solved if cf else 0
+    cc = CodeChefStatOut.model_validate(student.codechef_stats) if student.codechef_stats else None
+    lc = LeetCodeStatOut.model_validate(student.leetcode_stats) if student.leetcode_stats else None
+    combined = (
+        (ac.total_solved if ac else 0)
+        + (cf.total_solved if cf else 0)
+        + (cc.total_solved if cc else 0)
+        + (lc.total_solved if lc else 0)
+    )
     return StudentCombinedStats(
         student=StudentResponse.model_validate(student),
         atcoder=ac,
         codeforces=cf,
-        combined_total_solved=ac_total + cf_total,
+        codechef=cc,
+        leetcode=lc,
+        combined_total_solved=combined,
     )
 
 
@@ -41,6 +55,8 @@ def get_all_stats(db: Session, student_ids: Optional[List[int]] = None) -> List[
         .options(
             joinedload(Student.atcoder_stats),
             joinedload(Student.codeforces_stats),
+            joinedload(Student.codechef_stats),
+            joinedload(Student.leetcode_stats),
         )
         .order_by(Student.id.asc())
     )
@@ -54,36 +70,34 @@ async def _fetch_one_student(
     student_id: int,
     ac_user: Optional[str],
     cf_user: Optional[str],
+    cc_user: Optional[str],
+    lc_user: Optional[str],
     force_refresh: bool,
 ) -> Dict[str, Any]:
-    ac_data = None
-    ac_err = None
-    cf_data = None
-    cf_err = None
-
-    async def _run_ac():
-        if not ac_user:
+    async def _safe_call(user: Optional[str], fn):
+        if not user:
             return None, None
         try:
-            return await fetch_atcoder_user_stats(ac_user, force_refresh=force_refresh), None
+            return await fn(user, force_refresh=force_refresh), None
         except Exception as exc:
             return None, str(exc)
 
-    async def _run_cf():
-        if not cf_user:
-            return None, None
-        try:
-            return await fetch_codeforces_user_stats(cf_user, force_refresh=force_refresh), None
-        except Exception as exc:
-            return None, str(exc)
-
-    (ac_data, ac_err), (cf_data, cf_err) = await asyncio.gather(_run_ac(), _run_cf())
+    (ac_data, ac_err), (cf_data, cf_err), (cc_data, cc_err), (lc_data, lc_err) = await asyncio.gather(
+        _safe_call(ac_user, fetch_atcoder_user_stats),
+        _safe_call(cf_user, fetch_codeforces_user_stats),
+        _safe_call(cc_user, fetch_codechef_user_stats),
+        _safe_call(lc_user, fetch_leetcode_user_stats),
+    )
     return {
         "student_id": student_id,
         "ac_data": ac_data,
         "ac_err": ac_err,
         "cf_data": cf_data,
         "cf_err": cf_err,
+        "cc_data": cc_data,
+        "cc_err": cc_err,
+        "lc_data": lc_data,
+        "lc_err": lc_err,
     }
 
 
@@ -108,7 +122,14 @@ async def fetch_and_persist_stats(
         )
 
     tasks = [
-        _fetch_one_student(s.id, s.atcoder_username, s.codeforces_username, force_refresh)
+        _fetch_one_student(
+            s.id,
+            s.atcoder_username,
+            s.codeforces_username,
+            s.codechef_username,
+            s.leetcode_username,
+            force_refresh,
+        )
         for s in students
     ]
     fetched_list = await asyncio.gather(*tasks)
@@ -119,10 +140,10 @@ async def fetch_and_persist_stats(
 
     for student in students:
         item = fetched_by_id[student.id]
-        ac_data = item["ac_data"]
-        ac_err = item["ac_err"]
-        cf_data = item["cf_data"]
-        cf_err = item["cf_err"]
+        ac_data, ac_err = item["ac_data"], item["ac_err"]
+        cf_data, cf_err = item["cf_data"], item["cf_err"]
+        cc_data, cc_err = item["cc_data"], item["cc_err"]
+        lc_data, lc_err = item["lc_data"], item["lc_err"]
 
         # Persist AtCoder stats
         if student.atcoder_username:
@@ -140,7 +161,6 @@ async def fetch_and_persist_stats(
                 ac_row.last_error = None
                 ac_row.last_updated = now
 
-                # Replace AtCoder contest history
                 db.query(ContestHistory).filter(
                     ContestHistory.student_id == student.id,
                     ContestHistory.platform == "atcoder",
@@ -179,7 +199,6 @@ async def fetch_and_persist_stats(
                 cf_row.last_error = None
                 cf_row.last_updated = now
 
-                # Replace Codeforces contest history
                 db.query(ContestHistory).filter(
                     ContestHistory.student_id == student.id,
                     ContestHistory.platform == "codeforces",
@@ -200,14 +219,58 @@ async def fetch_and_persist_stats(
                 cf_row.last_error = (cf_err or "Failed to fetch Codeforces stats")[:500]
                 cf_row.last_updated = now
 
+        # Persist CodeChef stats
+        if student.codechef_username:
+            cc_row = db.query(CodeChefStatistic).filter(CodeChefStatistic.student_id == student.id).first()
+            if not cc_row:
+                cc_row = CodeChefStatistic(student_id=student.id)
+                db.add(cc_row)
+            if cc_data is not None:
+                cc_row.current_rating = cc_data["current_rating"]
+                cc_row.highest_rating = cc_data["highest_rating"]
+                cc_row.stars = cc_data["stars"]
+                cc_row.global_rank = cc_data["global_rank"]
+                cc_row.country_rank = cc_data["country_rank"]
+                cc_row.total_solved = cc_data["total_solved"]
+                cc_row.contest_count = cc_data["contest_count"]
+                cc_row.last_error = None
+                cc_row.last_updated = now
+            else:
+                cc_row.last_error = (cc_err or "Failed to fetch CodeChef stats")[:500]
+                cc_row.last_updated = now
+
+        # Persist LeetCode stats
+        if student.leetcode_username:
+            lc_row = db.query(LeetCodeStatistic).filter(LeetCodeStatistic.student_id == student.id).first()
+            if not lc_row:
+                lc_row = LeetCodeStatistic(student_id=student.id)
+                db.add(lc_row)
+            if lc_data is not None:
+                lc_row.current_rating = lc_data["current_rating"]
+                lc_row.global_ranking = lc_data["global_ranking"]
+                lc_row.attended_contests = lc_data["attended_contests"]
+                lc_row.total_solved = lc_data["total_solved"]
+                lc_row.easy_solved = lc_data["easy_solved"]
+                lc_row.medium_solved = lc_data["medium_solved"]
+                lc_row.hard_solved = lc_data["hard_solved"]
+                lc_row.last_error = None
+                lc_row.last_updated = now
+            else:
+                lc_row.last_error = (lc_err or "Failed to fetch LeetCode stats")[:500]
+                lc_row.last_updated = now
+
         results.append(
             FetchStudentResult(
                 student_id=student.id,
                 student_name=student.name,
                 atcoder_ok=(ac_err is None) if student.atcoder_username else True,
                 codeforces_ok=(cf_err is None) if student.codeforces_username else True,
+                codechef_ok=(cc_err is None) if student.codechef_username else True,
+                leetcode_ok=(lc_err is None) if student.leetcode_username else True,
                 atcoder_error=ac_err,
                 codeforces_error=cf_err,
+                codechef_error=cc_err,
+                leetcode_error=lc_err,
             )
         )
 

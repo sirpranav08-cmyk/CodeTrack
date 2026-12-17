@@ -18,6 +18,8 @@ class StudentBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     atcoder_username: Optional[str] = Field(default=None, max_length=80)
     codeforces_username: Optional[str] = Field(default=None, max_length=80)
+    codechef_username: Optional[str] = Field(default=None, max_length=80)
+    leetcode_username: Optional[str] = Field(default=None, max_length=80)
     email: Optional[str] = Field(default=None, max_length=255)
     is_active: bool = True
 
@@ -29,15 +31,15 @@ class StudentBase(BaseModel):
             raise ValueError("Student name cannot be empty.")
         return cleaned
 
-    @field_validator("atcoder_username", "codeforces_username", "email")
+    @field_validator("atcoder_username", "codeforces_username", "codechef_username", "leetcode_username", "email")
     @classmethod
     def clean_optional_fields(cls, v: Optional[str]) -> Optional[str]:
         return _clean_optional_str(v)
 
     @model_validator(mode="after")
     def require_at_least_one_platform(self):
-        if not self.atcoder_username and not self.codeforces_username:
-            raise ValueError("Provide at least one platform username (AtCoder or Codeforces).")
+        if not any([self.atcoder_username, self.codeforces_username, self.codechef_username, self.leetcode_username]):
+            raise ValueError("Provide at least one platform username (AtCoder, Codeforces, CodeChef, or LeetCode).")
         return self
 
 
@@ -49,6 +51,8 @@ class StudentUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     atcoder_username: Optional[str] = Field(default=None, max_length=80)
     codeforces_username: Optional[str] = Field(default=None, max_length=80)
+    codechef_username: Optional[str] = Field(default=None, max_length=80)
+    leetcode_username: Optional[str] = Field(default=None, max_length=80)
     email: Optional[str] = Field(default=None, max_length=255)
     is_active: Optional[bool] = None
 
@@ -62,7 +66,7 @@ class StudentUpdate(BaseModel):
             raise ValueError("Student name cannot be empty.")
         return cleaned
 
-    @field_validator("atcoder_username", "codeforces_username", "email")
+    @field_validator("atcoder_username", "codeforces_username", "codechef_username", "leetcode_username", "email")
     @classmethod
     def clean_optional_fields(cls, v: Optional[str]) -> Optional[str]:
         return _clean_optional_str(v)
@@ -73,6 +77,8 @@ class StudentResponse(BaseModel):
     name: str
     atcoder_username: Optional[str] = None
     codeforces_username: Optional[str] = None
+    codechef_username: Optional[str] = None
+    leetcode_username: Optional[str] = None
     email: Optional[str] = None
     is_active: bool
     created_at: datetime
@@ -109,10 +115,40 @@ class CodeforcesStatOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CodeChefStatOut(BaseModel):
+    current_rating: Optional[int] = None
+    highest_rating: Optional[int] = None
+    stars: Optional[str] = None
+    global_rank: Optional[int] = None
+    country_rank: Optional[int] = None
+    total_solved: int = 0
+    contest_count: int = 0
+    last_error: Optional[str] = None
+    last_updated: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class LeetCodeStatOut(BaseModel):
+    current_rating: Optional[int] = None
+    global_ranking: Optional[int] = None
+    attended_contests: int = 0
+    total_solved: int = 0
+    easy_solved: int = 0
+    medium_solved: int = 0
+    hard_solved: int = 0
+    last_error: Optional[str] = None
+    last_updated: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
 class StudentCombinedStats(BaseModel):
     student: StudentResponse
     atcoder: Optional[AtCoderStatOut] = None
     codeforces: Optional[CodeforcesStatOut] = None
+    codechef: Optional[CodeChefStatOut] = None
+    leetcode: Optional[LeetCodeStatOut] = None
     combined_total_solved: int = 0
 
 
@@ -126,8 +162,12 @@ class FetchStudentResult(BaseModel):
     student_name: str
     atcoder_ok: bool
     codeforces_ok: bool
+    codechef_ok: bool = True
+    leetcode_ok: bool = True
     atcoder_error: Optional[str] = None
     codeforces_error: Optional[str] = None
+    codechef_error: Optional[str] = None
+    leetcode_error: Optional[str] = None
 
 
 class FetchStatsResponse(BaseModel):
@@ -210,6 +250,23 @@ class ManualCodeforcesStatUpdate(BaseModel):
     difficulty_statistics: Optional[Dict[str, int]] = None
 
 
+class ManualCodeChefStatUpdate(BaseModel):
+    current_rating: Optional[int] = Field(default=None, ge=0)
+    highest_rating: Optional[int] = Field(default=None, ge=0)
+    stars: Optional[str] = Field(default=None, max_length=20)
+    total_solved: Optional[int] = Field(default=None, ge=0)
+
+
+class ManualLeetCodeStatUpdate(BaseModel):
+    current_rating: Optional[int] = Field(default=None, ge=0)
+    total_solved: Optional[int] = Field(default=None, ge=0)
+    easy_solved: Optional[int] = Field(default=None, ge=0)
+    medium_solved: Optional[int] = Field(default=None, ge=0)
+    hard_solved: Optional[int] = Field(default=None, ge=0)
+
+
 class ManualStatsUpdate(BaseModel):
     atcoder: Optional[ManualAtCoderStatUpdate] = None
     codeforces: Optional[ManualCodeforcesStatUpdate] = None
+    codechef: Optional[ManualCodeChefStatUpdate] = None
+    leetcode: Optional[ManualLeetCodeStatUpdate] = None

@@ -26,6 +26,8 @@ class Student(Base):
     name = Column(String(120), nullable=False, index=True)
     atcoder_username = Column(String(80), nullable=True, unique=True, index=True)
     codeforces_username = Column(String(80), nullable=True, unique=True, index=True)
+    codechef_username = Column(String(80), nullable=True, unique=True, index=True)
+    leetcode_username = Column(String(80), nullable=True, unique=True, index=True)
     email = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -39,6 +41,18 @@ class Student(Base):
     )
     codeforces_stats = relationship(
         "CodeforcesStatistic",
+        back_populates="student",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    codechef_stats = relationship(
+        "CodeChefStatistic",
+        back_populates="student",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    leetcode_stats = relationship(
+        "LeetCodeStatistic",
         back_populates="student",
         uselist=False,
         cascade="all, delete-orphan",
@@ -89,6 +103,42 @@ class CodeforcesStatistic(Base):
     last_updated = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     student = relationship("Student", back_populates="codeforces_stats")
+
+
+class CodeChefStatistic(Base):
+    __tablename__ = "codechef_statistics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), unique=True, nullable=False)
+    current_rating = Column(Integer, nullable=True)
+    highest_rating = Column(Integer, nullable=True)
+    stars = Column(String(20), nullable=True)
+    global_rank = Column(Integer, nullable=True)
+    country_rank = Column(Integer, nullable=True)
+    total_solved = Column(Integer, default=0, nullable=False)
+    contest_count = Column(Integer, default=0, nullable=False)
+    last_error = Column(String(500), nullable=True)
+    last_updated = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    student = relationship("Student", back_populates="codechef_stats")
+
+
+class LeetCodeStatistic(Base):
+    __tablename__ = "leetcode_statistics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(Integer, ForeignKey("students.id", ondelete="CASCADE"), unique=True, nullable=False)
+    current_rating = Column(Integer, nullable=True)
+    global_ranking = Column(Integer, nullable=True)
+    attended_contests = Column(Integer, default=0, nullable=False)
+    total_solved = Column(Integer, default=0, nullable=False)
+    easy_solved = Column(Integer, default=0, nullable=False)
+    medium_solved = Column(Integer, default=0, nullable=False)
+    hard_solved = Column(Integer, default=0, nullable=False)
+    last_error = Column(String(500), nullable=True)
+    last_updated = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    student = relationship("Student", back_populates="leetcode_stats")
 
 
 class ContestHistory(Base):

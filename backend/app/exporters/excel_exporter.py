@@ -63,6 +63,8 @@ def generate_excel_workbook(
         .options(
             joinedload(Student.atcoder_stats),
             joinedload(Student.codeforces_stats),
+            joinedload(Student.codechef_stats),
+            joinedload(Student.leetcode_stats),
         )
         .order_by(Student.id.asc())
     )
@@ -83,6 +85,8 @@ def generate_excel_workbook(
         {"Metric": "Total Students Exported", "Value": len(students)},
         {"Metric": "AtCoder Accounts", "Value": sum(1 for s in students if s.atcoder_username)},
         {"Metric": "Codeforces Accounts", "Value": sum(1 for s in students if s.codeforces_username)},
+        {"Metric": "CodeChef Accounts", "Value": sum(1 for s in students if s.codechef_username)},
+        {"Metric": "LeetCode Accounts", "Value": sum(1 for s in students if s.leetcode_username)},
         {"Metric": "Total AtCoder Solved", "Value": total_ac_solved},
         {"Metric": "Total Codeforces Solved", "Value": total_cf_solved},
         {"Metric": "Combined Total Solved", "Value": total_ac_solved + total_cf_solved},
@@ -95,15 +99,21 @@ def generate_excel_workbook(
     combined_rows = []
     atcoder_rows = []
     codeforces_rows = []
+    codechef_rows = []
+    leetcode_rows = []
 
     for s in students:
         ac = s.atcoder_stats
         cf = s.codeforces_stats
+        cc = s.codechef_stats
+        lc = s.leetcode_stats
         ac_diff = (ac.difficulty_statistics or {}) if ac else {}
         cf_diff = (cf.difficulty_statistics or {}) if cf else {}
 
         ac_total = ac.total_solved if ac else 0
         cf_total = cf.total_solved if cf else 0
+        cc_total = cc.total_solved if cc else 0
+        lc_total = lc.total_solved if lc else 0
 
         row_comb = {
             "Student ID": s.id,
@@ -119,7 +129,13 @@ def generate_excel_workbook(
             "Codeforces Max Rating": cf.maximum_rating if (cf and cf.maximum_rating is not None) else "N/A",
             "Codeforces Rank": cf.current_rank if (cf and cf.current_rank) else "N/A",
             "Codeforces Solved": cf_total if s.codeforces_username else "N/A",
-            "Combined Total Solved": ac_total + cf_total,
+            "CodeChef Username": s.codechef_username or "N/A",
+            "CodeChef Rating": cc.current_rating if (cc and cc.current_rating is not None) else "N/A",
+            "CodeChef Solved": cc_total if s.codechef_username else "N/A",
+            "LeetCode Username": s.leetcode_username or "N/A",
+            "LeetCode Rating": lc.current_rating if (lc and lc.current_rating is not None) else "N/A",
+            "LeetCode Solved": lc_total if s.leetcode_username else "N/A",
+            "Combined Total Solved": ac_total + cf_total + cc_total + lc_total,
         }
         for d in ATCODER_DIFFICULTIES:
             row_comb[f"AC {d}"] = int(ac_diff.get(d, 0) or 0) if s.atcoder_username else "N/A"
@@ -157,9 +173,32 @@ def generate_excel_workbook(
         cf_row["Last Updated"] = cf.last_updated.strftime("%Y-%m-%d %H:%M UTC") if (cf and cf.last_updated) else "N/A"
         codeforces_rows.append(cf_row)
 
+        codechef_rows.append({
+            "Student Name": s.name,
+            "CodeChef Username": s.codechef_username or "N/A",
+            "Current Rating": cc.current_rating if (cc and cc.current_rating is not None) else "N/A",
+            "Highest Rating": cc.highest_rating if (cc and cc.highest_rating is not None) else "N/A",
+            "Stars": cc.stars if (cc and cc.stars) else "N/A",
+            "Global Rank": cc.global_rank if (cc and cc.global_rank is not None) else "N/A",
+            "Total Solved": cc_total if s.codechef_username else "N/A",
+        })
+
+        leetcode_rows.append({
+            "Student Name": s.name,
+            "LeetCode Username": s.leetcode_username or "N/A",
+            "Contest Rating": lc.current_rating if (lc and lc.current_rating is not None) else "N/A",
+            "Global Ranking": lc.global_ranking if (lc and lc.global_ranking is not None) else "N/A",
+            "Easy": lc.easy_solved if lc else 0,
+            "Medium": lc.medium_solved if lc else 0,
+            "Hard": lc.hard_solved if lc else 0,
+            "Total Solved": lc_total if s.leetcode_username else "N/A",
+        })
+
     df_combined = pd.DataFrame(combined_rows) if combined_rows else pd.DataFrame(columns=["Student ID", "Student Name"])
     df_atcoder = pd.DataFrame(atcoder_rows) if atcoder_rows else pd.DataFrame(columns=["Student Name", "AtCoder Username"])
     df_codeforces = pd.DataFrame(codeforces_rows) if codeforces_rows else pd.DataFrame(columns=["Student Name", "Codeforces Username"])
+    df_codechef = pd.DataFrame(codechef_rows) if codechef_rows else pd.DataFrame(columns=["Student Name", "CodeChef Username"])
+    df_leetcode = pd.DataFrame(leetcode_rows) if leetcode_rows else pd.DataFrame(columns=["Student Name", "LeetCode Username"])
 
     # 5. Target Progress Sheet
     target_query = (
@@ -234,6 +273,8 @@ def generate_excel_workbook(
         ("Student Statistics", df_combined),
         ("AtCoder", df_atcoder),
         ("Codeforces", df_codeforces),
+        ("CodeChef", df_codechef),
+        ("LeetCode", df_leetcode),
         ("Target Progress", df_targets),
         ("Contest History", df_history),
     ]

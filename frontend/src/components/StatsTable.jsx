@@ -4,7 +4,9 @@ import {
   ArrowUpDown,
   Award,
   BarChart3,
+  Code2,
   Edit2,
+  Flame,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -37,6 +39,8 @@ export default function StatsTable({
     const s = item.student;
     const ac = item.atcoder;
     const cf = item.codeforces;
+    const cc = item.codechef;
+    const lc = item.leetcode;
     switch (key) {
       case 'name':
         return s.name.toLowerCase();
@@ -56,6 +60,14 @@ export default function StatsTable({
         return cf?.maximum_rating ?? -1;
       case 'cf_total':
         return cf?.total_solved ?? -1;
+      case 'cc_rating':
+        return cc?.current_rating ?? -1;
+      case 'cc_total':
+        return cc?.total_solved ?? -1;
+      case 'lc_rating':
+        return lc?.current_rating ?? -1;
+      case 'lc_total':
+        return lc?.total_solved ?? -1;
       case 'combined_total_solved':
         return item.combined_total_solved ?? 0;
       default:
@@ -148,6 +160,24 @@ export default function StatsTable({
                   Codeforces
                 </span>
               </th>
+              <th
+                colSpan={5}
+                className="px-3 py-2 bg-[#2B1F2E] text-[#FDBA74] border-r border-[#2A355B] text-center"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5" />
+                  CodeChef
+                </span>
+              </th>
+              <th
+                colSpan={6}
+                className="px-3 py-2 bg-[#2A2622] text-[#FDE047] border-r border-[#2A355B] text-center"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Code2 className="w-3.5 h-3.5" />
+                  LeetCode
+                </span>
+              </th>
               <th colSpan={2} className="px-3 py-2 bg-[#141A33] text-[#A5AEC4] text-center">
                 Overall
               </th>
@@ -196,6 +226,21 @@ export default function StatsTable({
                 />
               ))}
 
+              {/* CodeChef Columns */}
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">CC ID</th>
+              <SortHeader label="Rating" sortKey="cc_rating" className="text-right" />
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-right whitespace-nowrap">Highest</th>
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-center whitespace-nowrap">Stars</th>
+              <SortHeader label="Solved" sortKey="cc_total" className="text-right border-r border-[#2A355B]" />
+
+              {/* LeetCode Columns */}
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">LC ID</th>
+              <SortHeader label="Rating" sortKey="lc_rating" className="text-right" />
+              <SortHeader label="Solved" sortKey="lc_total" className="text-right" />
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-center whitespace-nowrap text-emerald-400">E</th>
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-center whitespace-nowrap text-amber-400">M</th>
+              <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-center whitespace-nowrap text-rose-400 border-r border-[#2A355B]">H</th>
+
               <SortHeader label="Total" sortKey="combined_total_solved" className="text-right" />
               <th className="px-3 py-2.5 text-xs font-semibold uppercase tracking-wider text-center whitespace-nowrap">
                 Actions
@@ -205,10 +250,12 @@ export default function StatsTable({
 
           <tbody className="divide-y divide-[#253056] text-sm">
             {sortedRows.map((item) => {
-              const { student, atcoder: ac, codeforces: cf, combined_total_solved } = item;
+              const { student, atcoder: ac, codeforces: cf, codechef: cc, leetcode: lc, combined_total_solved } = item;
               const isSelected = selectedIds.includes(student.id);
               const hasAcErr = Boolean(ac?.last_error);
               const hasCfErr = Boolean(cf?.last_error);
+              const hasCcErr = Boolean(cc?.last_error);
+              const hasLcErr = Boolean(lc?.last_error);
 
               return (
                 <tr
@@ -380,6 +427,109 @@ export default function StatsTable({
                       </td>
                     );
                   })}
+
+                  {/* CodeChef Stats */}
+                  <td className="px-3 py-2.5 whitespace-nowrap text-xs">
+                    {student.codechef_username ? (
+                      <div className="inline-flex items-center gap-1">
+                        <a
+                          href={`https://www.codechef.com/users/${student.codechef_username}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#FDBA74] hover:underline"
+                        >
+                          {student.codechef_username}
+                        </a>
+                        {hasCcErr && (
+                          <span title={cc.last_error} className="text-[#EF4444]">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[#6B7694]">N/A</span>
+                    )}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    title="Click to edit CodeChef section"
+                    className={`px-3 py-2.5 text-right whitespace-nowrap cursor-pointer hover:ring-1 hover:ring-[#3677C8]/60 ${getRatingBadgeColor(cc?.current_rating)}`}
+                  >
+                    {student.codechef_username && cc?.current_rating != null ? cc.current_rating : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className="px-3 py-2.5 text-right text-[#A5AEC4] whitespace-nowrap cursor-pointer"
+                  >
+                    {student.codechef_username && cc?.highest_rating != null ? cc.highest_rating : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className="px-3 py-2.5 text-center text-[#FDBA74] whitespace-nowrap cursor-pointer"
+                  >
+                    {student.codechef_username && cc?.stars ? cc.stars : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    title="Click to edit CodeChef solved count"
+                    className="px-3 py-2.5 text-right font-semibold text-[#F5F5F5] whitespace-nowrap cursor-pointer border-r border-[#2A355B] hover:ring-1 hover:ring-[#3677C8]/60"
+                  >
+                    {student.codechef_username && cc && !hasCcErr ? cc.total_solved : 'N/A'}
+                  </td>
+
+                  {/* LeetCode Stats */}
+                  <td className="px-3 py-2.5 whitespace-nowrap text-xs">
+                    {student.leetcode_username ? (
+                      <div className="inline-flex items-center gap-1">
+                        <a
+                          href={`https://leetcode.com/u/${student.leetcode_username}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#FDE047] hover:underline"
+                        >
+                          {student.leetcode_username}
+                        </a>
+                        {hasLcErr && (
+                          <span title={lc.last_error} className="text-[#EF4444]">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[#6B7694]">N/A</span>
+                    )}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className={`px-3 py-2.5 text-right whitespace-nowrap cursor-pointer ${getRatingBadgeColor(lc?.current_rating)}`}
+                  >
+                    {student.leetcode_username && lc?.current_rating != null ? lc.current_rating : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    title="Click to edit LeetCode solved count"
+                    className="px-3 py-2.5 text-right font-semibold text-[#F5F5F5] whitespace-nowrap cursor-pointer hover:ring-1 hover:ring-[#3677C8]/60"
+                  >
+                    {student.leetcode_username && lc && !hasLcErr ? lc.total_solved : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className="px-3 py-2.5 text-center text-emerald-400 whitespace-nowrap cursor-pointer"
+                  >
+                    {student.leetcode_username && lc && !hasLcErr ? lc.easy_solved : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className="px-3 py-2.5 text-center text-amber-400 whitespace-nowrap cursor-pointer"
+                  >
+                    {student.leetcode_username && lc && !hasLcErr ? lc.medium_solved : 'N/A'}
+                  </td>
+                  <td
+                    onClick={() => onEditStats(item)}
+                    className="px-3 py-2.5 text-center text-rose-400 whitespace-nowrap cursor-pointer border-r border-[#2A355B]"
+                  >
+                    {student.leetcode_username && lc && !hasLcErr ? lc.hard_solved : 'N/A'}
+                  </td>
 
                   {/* Combined Total */}
                   <td className="px-3 py-2.5 text-right font-bold text-[#3677C8] whitespace-nowrap">

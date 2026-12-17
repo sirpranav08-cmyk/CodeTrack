@@ -1,14 +1,14 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.exporters.excel_exporter import generate_excel_workbook
-from app.models.models import AtCoderStatistic, CodeforcesStatistic, Student, Target
+from app.models.models import AtCoderStatistic, CodeChefStatistic, CodeforcesStatistic, LeetCodeStatistic, Student, Target
 from app.schemas.schemas import (
     ExportExcelRequest,
     FetchStatsRequest,
@@ -28,6 +28,7 @@ from app.services.analytics_service import (
     get_leaderboard,
     get_rating_history,
 )
+from app.services.import_service import import_students_from_bytes
 from app.services.stats_service import fetch_and_persist_stats, get_all_stats
 from app.services.target_service import (
     compute_target_progress,
@@ -56,27 +57,26 @@ def _check_duplicate_usernames(
     db: Session,
     atcoder_username: Optional[str],
     codeforces_username: Optional[str],
+    codechef_username: Optional[str] = None,
+    leetcode_username: Optional[str] = None,
     exclude_student_id: Optional[int] = None,
 ):
-    if atcoder_username:
-        q = db.query(Student).filter(func.lower(Student.atcoder_username) == atcoder_username.lower())
-        if exclude_student_id is not None:
-            q = q.filter(Student.id != exclude_student_id)
-        if q.first():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"AtCoder username '{atcoder_username}' is already assigned to another student.",
-            )
-
-    if codeforces_username:
-        q = db.query(Student).filter(func.lower(Student.codeforces_username) == codeforces_username.lower())
-        if exclude_student_id is not None:
-            q = q.filter(Student.id != exclude_student_id)
-        if q.first():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Codeforces username '{codeforces_username}' is already assigned to another student.",
-            )
+    checks = [
+        ("AtCoder", Student.atcoder_username, atcoder_username),
+        ("Codeforces", Student.codeforces_username, codeforces_username),
+        ("CodeChef", Student.codechef_username, codechef_username),
+        ("LeetCode", Student.leetcode_username, leetcode_username),
+    ]
+    for label, col, value in checks:
+        if value:
+            q = db.query(Student).filter(func.lower(col) == value.lower())
+            if exclude_student_id is not None:
+                q = q.filter(Student.id != exclude_student_id)
+            if q.first():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"{label} username '{value}' is already assigned to another student.",
+                )
 
 
 @router.get("/students", response_model=List[StudentResponse])
@@ -94,17 +94,38 @@ def list_students(
             func.lower(Student.name).like(term)
             | func.lower(func.coalesce(Student.atcoder_username, "")).like(term)
             | func.lower(func.coalesce(Student.codeforces_username, "")).like(term)
+            | func.lower(func.coalesce(Student.codechef_username, "")).like(term)
+            | func.lower(func.coalesce(Student.leetcode_username, "")).like(term)
         )
     return query.all()
 
 
+@router.post("/students/import")
+async def import_students(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    try:
+        return import_students_from_bytes(db, content, file.filename or "upload.xlsx")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.post("/students", response_model=StudentResponse, status_code=status.HTTP_201_CREATED)
 def create_student(payload: StudentCreate, db: Session = Depends(get_db)):
-    _check_duplicate_usernames(db, payload.atcoder_username, payload.codeforces_username)
+    _check_duplicate_usernames(
+        db,
+        payload.atcoder_username,
+        payload.codeforces_username,
+        payload.codechef_username,
+        payload.leetcode_username,
+    )
     student = Student(
         name=payload.name,
         atcoder_username=payload.atcoder_username,
         codeforces_username=payload.codeforces_username,
+        codechef_username=payload.codechef_username,
+        leetcode_username=payload.leetcode_username,
         email=payload.email,
         is_active=payload.is_active,
     )
@@ -124,13 +145,15 @@ def update_student(student_id: int, payload: StudentUpdate, db: Session = Depend
     data = payload.model_dump(exclude_unset=True)
     new_ac = data.get("atcoder_username", student.atcoder_username)
     new_cf = data.get("codeforces_username", student.codeforces_username)
-    if not new_ac and not new_cf:
+    new_cc = data.get("codechef_username", student.codechef_username)
+    new_lc = data.get("leetcode_username", student.leetcode_username)
+    if not any([new_ac, new_cf, new_cc, new_lc]):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Student must have at least one platform username (AtCoder or Codeforces).",
+            detail="Student must have at least one platform username (AtCoder, Codeforces, CodeChef, or LeetCode).",
         )
 
-    _check_duplicate_usernames(db, new_ac, new_cf, exclude_student_id=student_id)
+    _check_duplicate_usernames(db, new_ac, new_cf, new_cc, new_lc, exclude_student_id=student_id)
 
     for key, value in data.items():
         setattr(student, key, value)
@@ -218,6 +241,26 @@ def update_student_stats(
             setattr(cf_row, k, v)
         cf_row.last_error = None
         cf_row.last_updated = now
+
+    if payload.codechef is not None:
+        cc_row = db.query(CodeChefStatistic).filter(CodeChefStatistic.student_id == student_id).first()
+        if not cc_row:
+            cc_row = CodeChefStatistic(student_id=student_id)
+            db.add(cc_row)
+        for k, v in payload.codechef.model_dump(exclude_unset=True).items():
+            setattr(cc_row, k, v)
+        cc_row.last_error = None
+        cc_row.last_updated = now
+
+    if payload.leetcode is not None:
+        lc_row = db.query(LeetCodeStatistic).filter(LeetCodeStatistic.student_id == student_id).first()
+        if not lc_row:
+            lc_row = LeetCodeStatistic(student_id=student_id)
+            db.add(lc_row)
+        for k, v in payload.leetcode.model_dump(exclude_unset=True).items():
+            setattr(lc_row, k, v)
+        lc_row.last_error = None
+        lc_row.last_updated = now
 
     db.commit()
     return get_all_stats(db, [student_id])[0]

@@ -5,6 +5,8 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
   const [name, setName] = useState('');
   const [atcoderUsername, setAtcoderUsername] = useState('');
   const [codeforcesUsername, setCodeforcesUsername] = useState('');
+  const [codechefUsername, setCodechefUsername] = useState('');
+  const [leetcodeUsername, setLeetcodeUsername] = useState('');
   const [email, setEmail] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState('');
@@ -14,6 +16,8 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
       setName(initialStudent?.name || '');
       setAtcoderUsername(initialStudent?.atcoder_username || '');
       setCodeforcesUsername(initialStudent?.codeforces_username || '');
+      setCodechefUsername(initialStudent?.codechef_username || '');
+      setLeetcodeUsername(initialStudent?.leetcode_username || '');
       setEmail(initialStudent?.email || '');
       setIsActive(initialStudent ? Boolean(initialStudent.is_active) : true);
       setError('');
@@ -29,8 +33,13 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
       setError('Student name is required.');
       return;
     }
-    if (!atcoderUsername.trim() && !codeforcesUsername.trim()) {
-      setError('Please enter at least one platform username (AtCoder or Codeforces).');
+    if (
+      !atcoderUsername.trim() &&
+      !codeforcesUsername.trim() &&
+      !codechefUsername.trim() &&
+      !leetcodeUsername.trim()
+    ) {
+      setError('Please enter at least one platform username (AtCoder, Codeforces, CodeChef, or LeetCode).');
       return;
     }
     try {
@@ -38,6 +47,8 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
         name: name.trim(),
         atcoder_username: atcoderUsername.trim() || null,
         codeforces_username: codeforcesUsername.trim() || null,
+        codechef_username: codechefUsername.trim() || null,
+        leetcode_username: leetcodeUsername.trim() || null,
         email: email.trim() || null,
         is_active: isActive,
       });
@@ -49,7 +60,7 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl bg-[#1B2545] border border-[#2F3D6B] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-lg rounded-2xl bg-[#1B2545] border border-[#2F3D6B] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#2A355B]">
           <h2 className="text-base font-semibold text-[#F5F5F5]">
             {initialStudent ? 'Edit Student' : 'Add New Student'}
@@ -106,6 +117,32 @@ export default function StudentModal({ isOpen, onClose, onSave, initialStudent =
                 value={codeforcesUsername}
                 onChange={(e) => setCodeforcesUsername(e.target.value)}
                 placeholder="e.g. tourist"
+                className="w-full rounded-xl bg-[#17172B] border border-[#2A355B] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#6B7694] focus:outline-none focus:border-[#3677C8]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#A5AEC4] mb-1.5">
+                CodeChef Username
+              </label>
+              <input
+                type="text"
+                value={codechefUsername}
+                onChange={(e) => setCodechefUsername(e.target.value)}
+                placeholder="e.g. gennady.korotkevich"
+                className="w-full rounded-xl bg-[#17172B] border border-[#2A355B] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#6B7694] focus:outline-none focus:border-[#3677C8]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#A5AEC4] mb-1.5">
+                LeetCode Username
+              </label>
+              <input
+                type="text"
+                value={leetcodeUsername}
+                onChange={(e) => setLeetcodeUsername(e.target.value)}
+                placeholder="e.g. lee215"
                 className="w-full rounded-xl bg-[#17172B] border border-[#2A355B] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#6B7694] focus:outline-none focus:border-[#3677C8]"
               />
             </div>

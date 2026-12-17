@@ -226,6 +226,8 @@ def test_fetch_stats_with_error_isolation_and_targets_and_excel(client, test_db)
         "Student Statistics",
         "AtCoder",
         "Codeforces",
+        "CodeChef",
+        "LeetCode",
         "Target Progress",
         "Contest History",
     ]
@@ -234,3 +236,24 @@ def test_fetch_stats_with_error_isolation_and_targets_and_excel(client, test_db)
     headers = [ws_stats.cell(row=1, column=c).value for c in range(1, ws_stats.max_column + 1)]
     comb_idx = headers.index("Combined Total Solved") + 1
     assert ws_stats.cell(row=2, column=comb_idx).value == 125
+
+
+def test_import_students_csv_and_url_extraction(client):
+    csv_content = (
+        "Student Name,AtCoder Profile,Codeforces Profile\n"
+        "Riya Verma,https://atcoder.jp/users/lrv,https://codeforces.com/profile/tourist\n"
+        "Kiran Rao,,kiran_cf\n"
+        "Duplicate Riya,lrv,\n"
+    ).encode("utf-8")
+
+    res = client.post(
+        "/api/students/import",
+        files={"file": ("students.csv", csv_content, "text/csv")},
+    )
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["imported_count"] == 2
+    assert data["skipped_count"] == 1
+    assert data["imported_students"][0]["atcoder_username"] == "lrv"
+    assert data["imported_students"][0]["codeforces_username"] == "tourist"
+    assert data["imported_students"][1]["codeforces_username"] == "kiran_cf"

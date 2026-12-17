@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   Square,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -19,6 +20,7 @@ export default function UserSelectionBar({
   onSelectAll,
   onDeselectAll,
   onAddStudent,
+  onImportSheet,
   onFetchStats,
   isFetching,
 }) {
@@ -49,6 +51,15 @@ export default function UserSelectionBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onImportSheet}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium bg-[#17172B] hover:bg-[#222F57] text-[#F5F5F5] border border-[#2A355B] transition"
+          >
+            <Upload className="w-4 h-4 text-[#7DD3FC]" />
+            <span>Import Sheet</span>
+          </button>
+
           <button
             type="button"
             onClick={onAddStudent}
@@ -173,7 +184,7 @@ export default function UserSelectionBar({
                             {student.name}
                           </span>
                           <span className="text-[11px] text-[#A5AEC4] block truncate">
-                            AC: {student.atcoder_username || '—'} · CF: {student.codeforces_username || '—'}
+                            AC: {student.atcoder_username || '—'} · CF: {student.codeforces_username || '—'} · CC: {student.codechef_username || '—'} · LC: {student.leetcode_username || '—'}
                           </span>
                         </div>
                       </label>

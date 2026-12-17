@@ -15,6 +15,7 @@ export default function UserProfilesPage({
   onSelectAll,
   onDeselectAll,
   onAddStudent,
+  onImportSheet,
   onEditStudent,
   onEditStats,
   onDeleteStudent,
@@ -42,6 +43,7 @@ export default function UserProfilesPage({
         onSelectAll={onSelectAll}
         onDeselectAll={onDeselectAll}
         onAddStudent={onAddStudent}
+        onImportSheet={onImportSheet}
         onFetchStats={onFetchStats}
         isFetching={isFetching}
       />

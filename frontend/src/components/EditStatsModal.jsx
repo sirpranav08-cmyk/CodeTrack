@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, BarChart3, Calculator, X } from 'lucide-react';
+import { Award, BarChart3, Calculator, Code2, Flame, X } from 'lucide-react';
 import { ATCODER_DIFFICULTIES, CODEFORCES_DIFFICULTIES } from '../utils/constants';
 
 export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, isSaving = false }) {
@@ -15,12 +15,25 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
   const [cfSolved, setCfSolved] = useState('0');
   const [cfDiff, setCfDiff] = useState({});
 
+  const [ccRating, setCcRating] = useState('');
+  const [ccHighest, setCcHighest] = useState('');
+  const [ccStars, setCcStars] = useState('');
+  const [ccSolved, setCcSolved] = useState('0');
+
+  const [lcRating, setLcRating] = useState('');
+  const [lcSolved, setLcSolved] = useState('0');
+  const [lcEasy, setLcEasy] = useState('0');
+  const [lcMedium, setLcMedium] = useState('0');
+  const [lcHard, setLcHard] = useState('0');
+
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen && studentRow) {
       const ac = studentRow.atcoder;
       const cf = studentRow.codeforces;
+      const cc = studentRow.codechef;
+      const lc = studentRow.leetcode;
 
       setAcRating(ac?.current_rating ?? '');
       setAcHighest(ac?.highest_rating ?? '');
@@ -41,6 +54,18 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
         nextCfDiff[d] = String(cf?.difficulty_statistics?.[d] ?? 0);
       });
       setCfDiff(nextCfDiff);
+
+      setCcRating(cc?.current_rating ?? '');
+      setCcHighest(cc?.highest_rating ?? '');
+      setCcStars(cc?.stars ?? '');
+      setCcSolved(String(cc?.total_solved ?? 0));
+
+      setLcRating(lc?.current_rating ?? '');
+      setLcSolved(String(lc?.total_solved ?? 0));
+      setLcEasy(String(lc?.easy_solved ?? 0));
+      setLcMedium(String(lc?.medium_solved ?? 0));
+      setLcHard(String(lc?.hard_solved ?? 0));
+
       setError('');
     }
   }, [isOpen, studentRow]);
@@ -57,6 +82,11 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
   const sumCfSections = () => {
     const sum = CODEFORCES_DIFFICULTIES.reduce((acc, d) => acc + Math.max(0, Number(cfDiff[d]) || 0), 0);
     setCfSolved(String(sum));
+  };
+
+  const sumLcSections = () => {
+    const sum = (Number(lcEasy) || 0) + (Number(lcMedium) || 0) + (Number(lcHard) || 0);
+    setLcSolved(String(Math.max(0, Math.floor(sum))));
   };
 
   const toOptInt = (val) => {
@@ -92,6 +122,19 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
         total_solved: Math.max(0, Math.floor(Number(cfSolved) || 0)),
         difficulty_statistics: cfDiffPayload,
       },
+      codechef: {
+        current_rating: toOptInt(ccRating),
+        highest_rating: toOptInt(ccHighest),
+        stars: ccStars.trim() || null,
+        total_solved: Math.max(0, Math.floor(Number(ccSolved) || 0)),
+      },
+      leetcode: {
+        current_rating: toOptInt(lcRating),
+        total_solved: Math.max(0, Math.floor(Number(lcSolved) || 0)),
+        easy_solved: Math.max(0, Math.floor(Number(lcEasy) || 0)),
+        medium_solved: Math.max(0, Math.floor(Number(lcMedium) || 0)),
+        hard_solved: Math.max(0, Math.floor(Number(lcHard) || 0)),
+      },
     };
 
     try {
@@ -108,10 +151,10 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#2A355B] sticky top-0 bg-[#1B2545] z-10">
           <div>
             <h2 className="text-base font-semibold text-[#F5F5F5]">
-              Edit AtCoder &amp; Codeforces Sections — {student.name}
+              Edit Platform Sections — {student.name}
             </h2>
             <p className="text-xs text-[#A5AEC4]">
-              Manually update ratings or solved counts for each difficulty section
+              Manually update AtCoder, Codeforces, CodeChef, or LeetCode counts and ratings
             </p>
           </div>
           <button
@@ -130,7 +173,7 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
             </div>
           )}
 
-          {/* AtCoder Section */}
+          {/* AtCoder */}
           <div className="rounded-xl bg-[#17172B] border border-[#2A355B] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#7DD3FC]">
@@ -146,61 +189,31 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
                 <span>Sum A–E to Total</span>
               </button>
             </div>
-
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Current Rating</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={acRating}
-                  onChange={(e) => setAcRating(e.target.value)}
-                  placeholder="N/A"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={acRating} onChange={(e) => setAcRating(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Highest Rating</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={acHighest}
-                  onChange={(e) => setAcHighest(e.target.value)}
-                  placeholder="N/A"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={acHighest} onChange={(e) => setAcHighest(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Total Solved</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={acSolved}
-                  onChange={(e) => setAcSolved(e.target.value)}
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={acSolved} onChange={(e) => setAcSolved(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
             </div>
-
             <div className="grid grid-cols-5 gap-2.5 pt-1">
               {ATCODER_DIFFICULTIES.map((d) => (
                 <div key={d}>
-                  <label className="block text-xs text-center text-[#A5AEC4] mb-1 font-semibold">
-                    {d}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={acDiff[d] ?? '0'}
-                    onChange={(e) => setAcDiff((prev) => ({ ...prev, [d]: e.target.value }))}
-                    className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-2 py-1.5 text-center text-sm text-[#F5F5F5]"
-                  />
+                  <label className="block text-xs text-center text-[#A5AEC4] mb-1 font-semibold">{d}</label>
+                  <input type="number" min="0" value={acDiff[d] ?? '0'} onChange={(e) => setAcDiff((prev) => ({ ...prev, [d]: e.target.value }))} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-2 py-1.5 text-center text-sm text-[#F5F5F5]" />
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Codeforces Section */}
+          {/* Codeforces */}
           <div className="rounded-xl bg-[#17172B] border border-[#2A355B] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#93C5FD]">
@@ -216,77 +229,101 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
                 <span>Sum 900–1600 to Total</span>
               </button>
             </div>
-
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Rating</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfRating}
-                  onChange={(e) => setCfRating(e.target.value)}
-                  placeholder="N/A"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={cfRating} onChange={(e) => setCfRating(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Max Rating</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfMaxRating}
-                  onChange={(e) => setCfMaxRating(e.target.value)}
-                  placeholder="N/A"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={cfMaxRating} onChange={(e) => setCfMaxRating(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Current Rank</label>
-                <input
-                  type="text"
-                  value={cfRank}
-                  onChange={(e) => setCfRank(e.target.value)}
-                  placeholder="Unrated"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="text" value={cfRank} onChange={(e) => setCfRank(e.target.value)} placeholder="Unrated" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Max Rank</label>
-                <input
-                  type="text"
-                  value={cfMaxRank}
-                  onChange={(e) => setCfMaxRank(e.target.value)}
-                  placeholder="Unrated"
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="text" value={cfMaxRank} onChange={(e) => setCfMaxRank(e.target.value)} placeholder="Unrated" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
               <div>
                 <label className="block text-xs text-[#A5AEC4] mb-1">Total Solved</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={cfSolved}
-                  onChange={(e) => setCfSolved(e.target.value)}
-                  className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]"
-                />
+                <input type="number" min="0" value={cfSolved} onChange={(e) => setCfSolved(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
               </div>
             </div>
-
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 pt-1">
               {CODEFORCES_DIFFICULTIES.map((d) => (
                 <div key={d}>
-                  <label className="block text-[11px] text-center text-[#A5AEC4] mb-1 font-semibold">
-                    {d}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={cfDiff[d] ?? '0'}
-                    onChange={(e) => setCfDiff((prev) => ({ ...prev, [d]: e.target.value }))}
-                    className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-1.5 py-1.5 text-center text-sm text-[#F5F5F5]"
-                  />
+                  <label className="block text-[11px] text-center text-[#A5AEC4] mb-1 font-semibold">{d}</label>
+                  <input type="number" min="0" value={cfDiff[d] ?? '0'} onChange={(e) => setCfDiff((prev) => ({ ...prev, [d]: e.target.value }))} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-1.5 py-1.5 text-center text-sm text-[#F5F5F5]" />
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* CodeChef */}
+          <div className="rounded-xl bg-[#17172B] border border-[#2A355B] p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#FDBA74]">
+              <Flame className="w-4 h-4" />
+              <span>CodeChef ({student.codechef_username || 'No username'})</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Rating</label>
+                <input type="number" min="0" value={ccRating} onChange={(e) => setCcRating(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Highest Rating</label>
+                <input type="number" min="0" value={ccHighest} onChange={(e) => setCcHighest(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Stars</label>
+                <input type="text" value={ccStars} onChange={(e) => setCcStars(e.target.value)} placeholder="e.g. 3★" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Total Solved</label>
+                <input type="number" min="0" value={ccSolved} onChange={(e) => setCcSolved(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+            </div>
+          </div>
+
+          {/* LeetCode */}
+          <div className="rounded-xl bg-[#17172B] border border-[#2A355B] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#FDE047]">
+                <Code2 className="w-4 h-4" />
+                <span>LeetCode ({student.leetcode_username || 'No username'})</span>
+              </div>
+              <button
+                type="button"
+                onClick={sumLcSections}
+                className="inline-flex items-center gap-1 text-xs text-[#A5AEC4] hover:text-white bg-[#1B2545] px-2.5 py-1 rounded-lg border border-[#2A355B]"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>Sum E/M/H to Total</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Rating</label>
+                <input type="number" min="0" value={lcRating} onChange={(e) => setLcRating(e.target.value)} placeholder="N/A" className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Easy</label>
+                <input type="number" min="0" value={lcEasy} onChange={(e) => setLcEasy(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Medium</label>
+                <input type="number" min="0" value={lcMedium} onChange={(e) => setLcMedium(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Hard</label>
+                <input type="number" min="0" value={lcHard} onChange={(e) => setLcHard(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
+              <div>
+                <label className="block text-xs text-[#A5AEC4] mb-1">Total Solved</label>
+                <input type="number" min="0" value={lcSolved} onChange={(e) => setLcSolved(e.target.value)} className="w-full rounded-lg bg-[#1B2545] border border-[#2A355B] px-3 py-1.5 text-sm text-[#F5F5F5]" />
+              </div>
             </div>
           </div>
 

@@ -18,6 +18,8 @@ export const EXCEL_SHEETS = [
   'Student Statistics',
   'AtCoder',
   'Codeforces',
+  'CodeChef',
+  'LeetCode',
   'Target Progress',
   'Contest History',
 ];

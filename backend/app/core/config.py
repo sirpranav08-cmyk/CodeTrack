@@ -7,9 +7,19 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
+def _normalize_db_url(raw_url: str) -> str:
+    if raw_url.startswith("postgres://"):
+        return raw_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    if raw_url.startswith("postgresql://"):
+        return raw_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return raw_url
+
+
 class Settings(BaseModel):
     app_name: str = os.getenv("APP_NAME", "CodeTrack")
-    database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'codetrack.db').as_posix()}")
+    database_url: str = _normalize_db_url(
+        os.getenv("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'codetrack.db').as_posix()}")
+    )
     cors_origins: List[str] = [
         origin.strip()
         for origin in os.getenv(

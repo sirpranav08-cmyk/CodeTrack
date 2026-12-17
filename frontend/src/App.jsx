@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import DashboardLayout from './layouts/DashboardLayout';
 import StudentModal from './components/StudentModal';
+import ImportStudentsModal from './components/ImportStudentsModal';
 import EditStatsModal from './components/EditStatsModal';
 import UserProfilesPage from './pages/UserProfilesPage';
 import ExportExcelPage from './pages/ExportExcelPage';
@@ -26,6 +27,7 @@ export default function App() {
   const [fetchErrors, setFetchErrors] = useState([]);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [isSavingStudent, setIsSavingStudent] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
@@ -83,7 +85,9 @@ export default function App() {
       return (
         student.name.toLowerCase().includes(q) ||
         (student.atcoder_username || '').toLowerCase().includes(q) ||
-        (student.codeforces_username || '').toLowerCase().includes(q)
+        (student.codeforces_username || '').toLowerCase().includes(q) ||
+        (student.codechef_username || '').toLowerCase().includes(q) ||
+        (student.leetcode_username || '').toLowerCase().includes(q)
       );
     });
   }, [statsRows, searchTerm]);
@@ -109,6 +113,16 @@ export default function App() {
 
   const handleDeselectAll = () => {
     setSelectedIds([]);
+  };
+
+  const handleImportStudents = async (file) => {
+    const res = await api.importStudents(file);
+    if (res.imported_students?.length > 0) {
+      const newIds = res.imported_students.map((s) => s.id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...newIds])));
+    }
+    await loadAllData();
+    return res;
   };
 
   const handleOpenAddModal = () => {
@@ -174,6 +188,12 @@ export default function App() {
         if (!r.codeforces_ok && r.codeforces_error) {
           errs.push(`${r.student_name} (Codeforces): ${r.codeforces_error}`);
         }
+        if (!r.codechef_ok && r.codechef_error) {
+          errs.push(`${r.student_name} (CodeChef): ${r.codechef_error}`);
+        }
+        if (!r.leetcode_ok && r.leetcode_error) {
+          errs.push(`${r.student_name} (LeetCode): ${r.leetcode_error}`);
+        }
       });
       setFetchErrors(errs);
 
@@ -203,6 +223,7 @@ export default function App() {
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
           onAddStudent={handleOpenAddModal}
+          onImportSheet={() => setImportModalOpen(true)}
           onEditStudent={handleOpenEditModal}
           onEditStats={handleOpenEditStatsModal}
           onDeleteStudent={handleDeleteStudent}
@@ -240,6 +261,12 @@ export default function App() {
         onSave={handleSaveManualStats}
         studentRow={editingStatsRow}
         isSaving={isSavingStats}
+      />
+
+      <ImportStudentsModal
+        isOpen={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        onImport={handleImportStudents}
       />
 
       <StudentModal

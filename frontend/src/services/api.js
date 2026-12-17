@@ -35,6 +35,23 @@ export const api = {
     const q = search ? `?search=${encodeURIComponent(search)}` : '';
     return request(`/students${q}`);
   },
+  importStudents: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_BASE}/students/import`, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) {
+      let detail = `Import failed (${res.status})`;
+      try {
+        const data = await res.json();
+        if (typeof data?.detail === 'string') detail = data.detail;
+      } catch {}
+      throw new Error(detail);
+    }
+    return res.json();
+  },
   createStudent: (payload) =>
     request('/students', { method: 'POST', body: JSON.stringify(payload) }),
   updateStudent: (id, payload) =>
