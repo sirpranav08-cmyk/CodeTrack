@@ -47,10 +47,21 @@ class RegisterRequest(BaseModel):
     atcoder_profile: Optional[str] = None
     codeforces_profile: Optional[str] = None
 
-    @field_validator("name", "email")
+    @field_validator("name")
     @classmethod
-    def strip_text(cls, v: str) -> str:
-        return v.strip()
+    def validate_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Name cannot be empty.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or "@" not in cleaned or "." not in cleaned.split("@")[-1]:
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
 
 
 class LoginRequest(BaseModel):
@@ -62,7 +73,10 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def strip_email(cls, v: str) -> str:
-        return v.strip().lower()
+        cleaned = v.strip().lower()
+        if not cleaned:
+            raise ValueError("Email cannot be empty.")
+        return cleaned
 
 
 class AssignTeacherRequest(BaseModel):
@@ -74,10 +88,21 @@ class CreateTeacherRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=MIN_PASSWORD_LENGTH, max_length=128)
 
-    @field_validator("name", "email")
+    @field_validator("name")
     @classmethod
-    def strip_teacher_fields(cls, v: str) -> str:
-        return v.strip()
+    def validate_teacher_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Teacher name cannot be empty.")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def validate_teacher_email(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or "@" not in cleaned or "." not in cleaned.split("@")[-1]:
+            raise ValueError("Please provide a valid email address.")
+        return cleaned
 
 
 def _serialize_user(db: Session, u: AppUser) -> UserOut:

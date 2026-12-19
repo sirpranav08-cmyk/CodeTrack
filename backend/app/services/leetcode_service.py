@@ -68,9 +68,15 @@ async def fetch_leetcode_user_stats(username: str, force_refresh: bool = False) 
                     continue
                 resp.raise_for_status()
                 body = resp.json()
+                if not isinstance(body, dict):
+                    raise RuntimeError("LeetCode API returned an unexpected response format.")
                 data = body.get("data") or {}
                 matched = data.get("matchedUser")
                 if not matched:
+                    gql_errors = body.get("errors")
+                    if gql_errors:
+                        msg = gql_errors[0].get("message") if isinstance(gql_errors[0], dict) else str(gql_errors[0])
+                        raise RuntimeError(f"LeetCode GraphQL error for '{clean_user}': {msg}")
                     raise ValueError(f"LeetCode user '{clean_user}' not found.")
 
                 ac_list = (matched.get("submitStatsGlobal") or {}).get("acSubmissionNum") or []

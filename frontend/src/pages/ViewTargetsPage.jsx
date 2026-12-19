@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Save, Target as TargetIcon } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Save, Target as TargetIcon } from 'lucide-react';
 import {
   ATCODER_DIFFICULTIES,
   CODEFORCES_DIFFICULTIES,
@@ -17,12 +17,23 @@ export default function ViewTargetsPage({ students, selectedIds, targets, onRefr
   const [cfForm, setCfForm] = useState({ ...DEFAULT_CODEFORCES_TARGETS });
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!activeStudentId && students.length > 0) {
+    if (students.length === 0) {
+      if (activeStudentId !== '') setActiveStudentId('');
+      return;
+    }
+    const stillExists = students.some((s) => String(s.id) === String(activeStudentId));
+    if (!activeStudentId || !stillExists) {
       setActiveStudentId(String(students[0].id));
     }
   }, [students, activeStudentId]);
+
+  useEffect(() => {
+    setFeedback('');
+    setError('');
+  }, [activeStudentId]);
 
   const studentTargets = useMemo(() => {
     return targets.filter((t) => String(t.student_id) === String(activeStudentId));
@@ -39,16 +50,18 @@ export default function ViewTargetsPage({ students, selectedIds, targets, onRefr
     setCfForm(nextCf);
   }, [studentTargets]);
 
+  const clampTarget = (raw) => Math.min(10000, Math.max(0, Math.floor(Number(raw) || 0)));
+
   const buildPayloadTargets = () => [
     ...ATCODER_DIFFICULTIES.map((d) => ({
       platform: 'atcoder',
       difficulty: d,
-      target_count: Math.max(0, Number(acForm[d]) || 0),
+      target_count: clampTarget(acForm[d]),
     })),
     ...CODEFORCES_DIFFICULTIES.map((d) => ({
       platform: 'codeforces',
       difficulty: d,
-      target_count: Math.max(0, Number(cfForm[d]) || 0),
+      target_count: clampTarget(cfForm[d]),
     })),
   ];
 
@@ -62,6 +75,7 @@ export default function ViewTargetsPage({ students, selectedIds, targets, onRefr
 
     setIsSaving(true);
     setFeedback('');
+    setError('');
     try {
       await api.bulkUpsertTargets({
         student_ids: ids,
@@ -73,6 +87,8 @@ export default function ViewTargetsPage({ students, selectedIds, targets, onRefr
           ? `Targets saved for ${ids.length} selected student(s).`
           : 'Student targets updated successfully.'
       );
+    } catch (err) {
+      setError(err.message || 'Failed to save targets.');
     } finally {
       setIsSaving(false);
     }
@@ -193,7 +209,13 @@ export default function ViewTargetsPage({ students, selectedIds, targets, onRefr
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            {feedback && (
+            {error && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#FCA5A5]">
+                <AlertCircle className="w-4 h-4" />
+                {error}
+              </span>
+            )}
+            {!error && feedback && (
               <span className="inline-flex items-center gap-1.5 text-xs text-[#22C55E]">
                 <CheckCircle2 className="w-4 h-4" />
                 {feedback}

@@ -75,12 +75,12 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
   const { student } = studentRow;
 
   const sumAcSections = () => {
-    const sum = ATCODER_DIFFICULTIES.reduce((acc, d) => acc + Math.max(0, Number(acDiff[d]) || 0), 0);
+    const sum = ATCODER_DIFFICULTIES.reduce((acc, d) => acc + Math.max(0, Math.floor(Number(acDiff[d]) || 0)), 0);
     setAcSolved(String(sum));
   };
 
   const sumCfSections = () => {
-    const sum = CODEFORCES_DIFFICULTIES.reduce((acc, d) => acc + Math.max(0, Number(cfDiff[d]) || 0), 0);
+    const sum = CODEFORCES_DIFFICULTIES.reduce((acc, d) => acc + Math.max(0, Math.floor(Number(cfDiff[d]) || 0)), 0);
     setCfSolved(String(sum));
   };
 
@@ -107,35 +107,52 @@ export default function EditStatsModal({ isOpen, onClose, onSave, studentRow, is
       cfDiffPayload[d] = Math.max(0, Math.floor(Number(cfDiff[d]) || 0));
     });
 
-    const payload = {
-      atcoder: {
+    const payload = {};
+    const hasAcInput = acRating !== '' || acHighest !== '' || Number(acSolved) > 0 || Object.values(acDiffPayload).some((v) => v > 0);
+    const hasCfInput = cfRating !== '' || cfMaxRating !== '' || cfRank.trim() !== '' || cfMaxRank.trim() !== '' || Number(cfSolved) > 0 || Object.values(cfDiffPayload).some((v) => v > 0);
+    const hasCcInput = ccRating !== '' || ccHighest !== '' || ccStars.trim() !== '' || Number(ccSolved) > 0;
+    const hasLcInput = lcRating !== '' || Number(lcSolved) > 0 || Number(lcEasy) > 0 || Number(lcMedium) > 0 || Number(lcHard) > 0;
+
+    if (student.atcoder_username || studentRow.atcoder || hasAcInput) {
+      payload.atcoder = {
         current_rating: toOptInt(acRating),
         highest_rating: toOptInt(acHighest),
         total_solved: Math.max(0, Math.floor(Number(acSolved) || 0)),
         difficulty_statistics: acDiffPayload,
-      },
-      codeforces: {
+      };
+    }
+    if (student.codeforces_username || studentRow.codeforces || hasCfInput) {
+      payload.codeforces = {
         current_rating: toOptInt(cfRating),
         maximum_rating: toOptInt(cfMaxRating),
         current_rank: cfRank.trim() || null,
         maximum_rank: cfMaxRank.trim() || null,
         total_solved: Math.max(0, Math.floor(Number(cfSolved) || 0)),
         difficulty_statistics: cfDiffPayload,
-      },
-      codechef: {
+      };
+    }
+    if (student.codechef_username || studentRow.codechef || hasCcInput) {
+      payload.codechef = {
         current_rating: toOptInt(ccRating),
         highest_rating: toOptInt(ccHighest),
         stars: ccStars.trim() || null,
         total_solved: Math.max(0, Math.floor(Number(ccSolved) || 0)),
-      },
-      leetcode: {
+      };
+    }
+    if (student.leetcode_username || studentRow.leetcode || hasLcInput) {
+      payload.leetcode = {
         current_rating: toOptInt(lcRating),
         total_solved: Math.max(0, Math.floor(Number(lcSolved) || 0)),
         easy_solved: Math.max(0, Math.floor(Number(lcEasy) || 0)),
         medium_solved: Math.max(0, Math.floor(Number(lcMedium) || 0)),
         hard_solved: Math.max(0, Math.floor(Number(lcHard) || 0)),
-      },
-    };
+      };
+    }
+
+    if (Object.keys(payload).length === 0) {
+      onClose();
+      return;
+    }
 
     try {
       await onSave(student.id, payload);

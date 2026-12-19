@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -24,6 +24,15 @@ export default function AnalyticsDashboard({
 }) {
   const [selectedStudentId, setSelectedStudentId] = useState('all');
 
+  useEffect(() => {
+    if (
+      selectedStudentId !== 'all' &&
+      !statsRows.some((r) => String(r.student.id) === String(selectedStudentId))
+    ) {
+      setSelectedStudentId('all');
+    }
+  }, [statsRows, selectedStudentId]);
+
   const filteredStats = useMemo(() => {
     if (selectedStudentId === 'all') return statsRows;
     return statsRows.filter((r) => String(r.student.id) === String(selectedStudentId));
@@ -34,6 +43,8 @@ export default function AnalyticsDashboard({
       name: r.student.name,
       AtCoder: r.atcoder?.current_rating ?? 0,
       Codeforces: r.codeforces?.current_rating ?? 0,
+      CodeChef: r.codechef?.current_rating ?? 0,
+      LeetCode: r.leetcode?.current_rating ?? 0,
     }));
   }, [filteredStats]);
 
@@ -49,7 +60,8 @@ export default function AnalyticsDashboard({
       contest: item.contest_name,
       student: item.student_name,
       platform: item.platform,
-      rating: item.new_rating,
+      atcoderRating: item.platform === 'atcoder' ? item.new_rating : null,
+      codeforcesRating: item.platform === 'codeforces' ? item.new_rating : null,
     }));
   }, [ratingHistory, selectedStudentId, platformFilter]);
 
@@ -64,6 +76,7 @@ export default function AnalyticsDashboard({
     }));
     if (platformFilter === 'atcoder') return acData;
     if (platformFilter === 'codeforces') return cfData;
+    if (platformFilter === 'codechef' || platformFilter === 'leetcode') return [];
     return [...acData, ...cfData];
   }, [overview, platformFilter]);
 
@@ -117,6 +130,8 @@ export default function AnalyticsDashboard({
             <option value="all">All Platforms</option>
             <option value="atcoder">AtCoder Only</option>
             <option value="codeforces">Codeforces Only</option>
+            <option value="codechef">CodeChef Only</option>
+            <option value="leetcode">LeetCode Only</option>
           </select>
 
           <select
@@ -176,8 +191,18 @@ export default function AnalyticsDashboard({
                     }}
                   />
                   <Legend />
-                  {platformFilter !== 'codeforces' && <Bar dataKey="AtCoder" fill="#38BDF8" radius={[4, 4, 0, 0]} />}
-                  {platformFilter !== 'atcoder' && <Bar dataKey="Codeforces" fill="#3677C8" radius={[4, 4, 0, 0]} />}
+                  {(platformFilter === 'all' || platformFilter === 'atcoder') && (
+                    <Bar dataKey="AtCoder" fill="#38BDF8" radius={[4, 4, 0, 0]} />
+                  )}
+                  {(platformFilter === 'all' || platformFilter === 'codeforces') && (
+                    <Bar dataKey="Codeforces" fill="#3677C8" radius={[4, 4, 0, 0]} />
+                  )}
+                  {(platformFilter === 'all' || platformFilter === 'codechef') && (
+                    <Bar dataKey="CodeChef" fill="#FDBA74" radius={[4, 4, 0, 0]} />
+                  )}
+                  {(platformFilter === 'all' || platformFilter === 'leetcode') && (
+                    <Bar dataKey="LeetCode" fill="#FDE047" radius={[4, 4, 0, 0]} />
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -212,13 +237,29 @@ export default function AnalyticsDashboard({
                       props.payload.contest,
                     ]}
                   />
-                  <Line
-                    type="monotone"
-                    dataKey="rating"
-                    stroke="#22C55E"
-                    strokeWidth={2}
-                    dot={{ r: 3, fill: '#22C55E' }}
-                  />
+                  <Legend />
+                  {(platformFilter === 'all' || platformFilter === 'atcoder') && (
+                    <Line
+                      type="monotone"
+                      dataKey="atcoderRating"
+                      name="AtCoder"
+                      stroke="#38BDF8"
+                      strokeWidth={selectedStudentId === 'all' ? 0 : 2}
+                      dot={{ r: 3, fill: '#38BDF8' }}
+                      connectNulls={selectedStudentId !== 'all'}
+                    />
+                  )}
+                  {(platformFilter === 'all' || platformFilter === 'codeforces') && (
+                    <Line
+                      type="monotone"
+                      dataKey="codeforcesRating"
+                      name="Codeforces"
+                      stroke="#22C55E"
+                      strokeWidth={selectedStudentId === 'all' ? 0 : 2}
+                      dot={{ r: 3, fill: '#22C55E' }}
+                      connectNulls={selectedStudentId !== 'all'}
+                    />
+                  )}
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -292,10 +333,14 @@ export default function AnalyticsDashboard({
                 <tr>
                   <th className="py-2 px-3">Rank</th>
                   <th className="py-2 px-3">Student</th>
-                  <th className="py-2 px-3 text-right">AtCoder Rating</th>
-                  <th className="py-2 px-3 text-right">Codeforces Rating</th>
+                  <th className="py-2 px-3 text-right">AC Rating</th>
+                  <th className="py-2 px-3 text-right">CF Rating</th>
+                  <th className="py-2 px-3 text-right">CC Rating</th>
+                  <th className="py-2 px-3 text-right">LC Rating</th>
                   <th className="py-2 px-3 text-right">AC Solved</th>
                   <th className="py-2 px-3 text-right">CF Solved</th>
+                  <th className="py-2 px-3 text-right">CC Solved</th>
+                  <th className="py-2 px-3 text-right">LC Solved</th>
                   <th className="py-2 px-3 text-right">Total Solved</th>
                 </tr>
               </thead>
@@ -306,8 +351,12 @@ export default function AnalyticsDashboard({
                     <td className="py-2 px-3 font-medium text-[#F5F5F5]">{row.name}</td>
                     <td className="py-2 px-3 text-right text-[#A5AEC4]">{row.atcoder_rating ?? 'N/A'}</td>
                     <td className="py-2 px-3 text-right text-[#A5AEC4]">{row.codeforces_rating ?? 'N/A'}</td>
+                    <td className="py-2 px-3 text-right text-[#A5AEC4]">{row.codechef_rating ?? 'N/A'}</td>
+                    <td className="py-2 px-3 text-right text-[#A5AEC4]">{row.leetcode_rating ?? 'N/A'}</td>
                     <td className="py-2 px-3 text-right text-[#7DD3FC]">{row.atcoder_solved}</td>
                     <td className="py-2 px-3 text-right text-[#93C5FD]">{row.codeforces_solved}</td>
+                    <td className="py-2 px-3 text-right text-[#FDBA74]">{row.codechef_solved ?? 0}</td>
+                    <td className="py-2 px-3 text-right text-[#FDE047]">{row.leetcode_solved ?? 0}</td>
                     <td className="py-2 px-3 text-right font-bold text-[#22C55E]">{row.total_solved}</td>
                   </tr>
                 ))}

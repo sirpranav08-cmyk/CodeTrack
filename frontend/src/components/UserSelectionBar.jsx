@@ -23,6 +23,7 @@ export default function UserSelectionBar({
   onImportSheet,
   onFetchStats,
   isFetching,
+  canImport = true,
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -51,14 +52,16 @@ export default function UserSelectionBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onImportSheet}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium bg-[#17172B] hover:bg-[#222F57] text-[#F5F5F5] border border-[#2A355B] transition"
-          >
-            <Upload className="w-4 h-4 text-[#7DD3FC]" />
-            <span>Import Sheet</span>
-          </button>
+          {canImport && (
+            <button
+              type="button"
+              onClick={onImportSheet}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium bg-[#17172B] hover:bg-[#222F57] text-[#F5F5F5] border border-[#2A355B] transition"
+            >
+              <Upload className="w-4 h-4 text-[#7DD3FC]" />
+              <span>Import Sheet</span>
+            </button>
+          )}
 
           <button
             type="button"

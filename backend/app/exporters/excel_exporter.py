@@ -1,7 +1,6 @@
 import re
 from datetime import datetime, timezone
 from io import BytesIO
-from pathlib import Path
 from typing import List, Optional, Tuple
 
 import pandas as pd
@@ -9,7 +8,6 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.config import settings
 from app.models.models import ContestHistory, Student, Target
 from app.schemas.schemas import ATCODER_DIFFICULTIES, CODEFORCES_DIFFICULTIES
 from app.services.target_service import compute_target_progress
@@ -39,10 +37,10 @@ def _style_worksheet(ws):
         max_len = 0
         col_letter = get_column_letter(col_idx)
         for row_idx, cell in enumerate(col_cells, start=1):
-            val_str = "" if cell.value is None else str(cell.value)
-            max_len = max(max_len, len(val_str))
             if row_idx > 1 and isinstance(cell.value, str):
                 cell.value = _safe_excel_value(cell.value)
+            val_str = "" if cell.value is None else str(cell.value)
+            max_len = max(max_len, len(val_str))
             cell.border = THIN_BORDER
             if row_idx == 1:
                 cell.fill = HEADER_FILL
@@ -89,6 +87,8 @@ def generate_excel_workbook(
     total_lc_solved = sum(s.leetcode_stats.total_solved for s in students if s.leetcode_stats)
     ac_ratings = [s.atcoder_stats.current_rating for s in students if s.atcoder_stats and s.atcoder_stats.current_rating is not None]
     cf_ratings = [s.codeforces_stats.current_rating for s in students if s.codeforces_stats and s.codeforces_stats.current_rating is not None]
+    cc_ratings = [s.codechef_stats.current_rating for s in students if s.codechef_stats and s.codechef_stats.current_rating is not None]
+    lc_ratings = [s.leetcode_stats.current_rating for s in students if s.leetcode_stats and s.leetcode_stats.current_rating is not None]
 
     overview_rows = [
         {"Metric": "Export Timestamp (UTC)", "Value": export_timestamp},
@@ -105,6 +105,8 @@ def generate_excel_workbook(
         {"Metric": "Combined Total Solved", "Value": total_ac_solved + total_cf_solved + total_cc_solved + total_lc_solved},
         {"Metric": "Highest AtCoder Rating", "Value": max(ac_ratings) if ac_ratings else "N/A"},
         {"Metric": "Highest Codeforces Rating", "Value": max(cf_ratings) if cf_ratings else "N/A"},
+        {"Metric": "Highest CodeChef Rating", "Value": max(cc_ratings) if cc_ratings else "N/A"},
+        {"Metric": "Highest LeetCode Rating", "Value": max(lc_ratings) if lc_ratings else "N/A"},
     ]
     df_overview = pd.DataFrame(overview_rows)
 
@@ -162,7 +164,7 @@ def generate_excel_workbook(
             "AtCoder Username": s.atcoder_username or "N/A",
             "Current Rating": ac.current_rating if (ac and ac.current_rating is not None) else "N/A",
             "Highest Rating": ac.highest_rating if (ac and ac.highest_rating is not None) else "N/A",
-            "Contests": ac.contest_count if ac else 0,
+            "Contests": ac.contest_count if (s.atcoder_username and ac) else "N/A",
             "Total Solved": ac_total if s.atcoder_username else "N/A",
         }
         for d in ATCODER_DIFFICULTIES:
@@ -178,7 +180,7 @@ def generate_excel_workbook(
             "Maximum Rating": cf.maximum_rating if (cf and cf.maximum_rating is not None) else "N/A",
             "Current Rank": cf.current_rank if (cf and cf.current_rank) else "N/A",
             "Maximum Rank": cf.maximum_rank if (cf and cf.maximum_rank) else "N/A",
-            "Contests": cf.contest_count if cf else 0,
+            "Contests": cf.contest_count if (s.codeforces_username and cf) else "N/A",
             "Total Solved": cf_total if s.codeforces_username else "N/A",
         }
         for d in CODEFORCES_DIFFICULTIES:
@@ -201,9 +203,9 @@ def generate_excel_workbook(
             "LeetCode Username": s.leetcode_username or "N/A",
             "Contest Rating": lc.current_rating if (lc and lc.current_rating is not None) else "N/A",
             "Global Ranking": lc.global_ranking if (lc and lc.global_ranking is not None) else "N/A",
-            "Easy": lc.easy_solved if lc else 0,
-            "Medium": lc.medium_solved if lc else 0,
-            "Hard": lc.hard_solved if lc else 0,
+            "Easy": lc.easy_solved if (s.leetcode_username and lc) else "N/A",
+            "Medium": lc.medium_solved if (s.leetcode_username and lc) else "N/A",
+            "Hard": lc.hard_solved if (s.leetcode_username and lc) else "N/A",
             "Total Solved": lc_total if s.leetcode_username else "N/A",
         })
 
@@ -314,6 +316,6 @@ def generate_excel_workbook(
 
     buffer.seek(0)
     raw_date = (export_date or now.strftime("%Y-%m-%d")).replace("/", "-")
-    date_tag = re.sub(r"[^0-9\-]", "", raw_date) or now.strftime("%Y-%m-%d")
+    date_tag = re.sub(r"[^0-9\-]", "", raw_date).strip("-") or now.strftime("%Y-%m-%d")
     filename = f"codetrack_export_{date_tag}_{now.strftime('%H%M%S')}.xlsx"
     return buffer, filename

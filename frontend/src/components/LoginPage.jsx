@@ -65,8 +65,13 @@ export default function LoginPage({ onAuthenticated }) {
     e.preventDefault();
     setError('');
 
-    if (role === 'user' && !teacherId) {
-      setError('Please select a teacher. If none appear yet, ask your admin or register a teacher first.');
+    if (mode === 'register' && !name.trim()) {
+      setError('Please enter your full name.');
+      return;
+    }
+
+    if (mode === 'register' && role === 'user' && !teacherId) {
+      setError('Please select a teacher. If none appear yet, ask your admin to add a teacher first.');
       return;
     }
 
@@ -93,7 +98,7 @@ export default function LoginPage({ onAuthenticated }) {
           email: email.trim(),
           password,
           role,
-          teacher_id: role === 'user' ? Number(teacherId) : null,
+          teacher_id: role === 'user' && teacherId ? Number(teacherId) : null,
         });
       }
       setAuthToken(res.token);
@@ -247,16 +252,21 @@ export default function LoginPage({ onAuthenticated }) {
               </div>
             </div>
 
-            {/* Required Teacher Selection for User Role */}
+            {/* Teacher Selection for User Role (required on register, optional on login if already assigned) */}
             {role === 'user' && (
               <div>
                 <label className="block text-xs font-medium text-[#A5AEC4] mb-1.5">
-                  Select Teacher <span className="text-rose-400">*</span>
+                  Select Teacher{' '}
+                  {mode === 'register' ? (
+                    <span className="text-rose-400">*</span>
+                  ) : (
+                    <span className="text-[#6D7794] font-normal">(only needed if unassigned)</span>
+                  )}
                 </label>
                 <div className="relative">
                   <GraduationCap className="w-4 h-4 text-[#A5AEC4] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <select
-                    required
+                    required={mode === 'register'}
                     value={teacherId}
                     onChange={(e) => setTeacherId(e.target.value)}
                     className="w-full bg-[#17172B] border border-[#2A355B] rounded-xl pl-9 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#3677C8]"

@@ -69,8 +69,14 @@ def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
         expected_sig = hmac.new(SECRET_KEY.encode("utf-8"), signing_input, hashlib.sha256).digest()
         if not hmac.compare_digest(_b64url_encode(expected_sig), s_b64):
             return None
+        header = json.loads(_b64url_decode(h_b64).decode("utf-8"))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            return None
         payload = json.loads(_b64url_decode(p_b64).decode("utf-8"))
-        if payload.get("exp", 0) < int(time.time()):
+        if not isinstance(payload, dict):
+            return None
+        exp = payload.get("exp")
+        if not isinstance(exp, (int, float)) or exp < int(time.time()):
             return None
         return payload
     except Exception:

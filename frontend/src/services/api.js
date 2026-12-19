@@ -26,6 +26,30 @@ function authHeaders(extra = {}) {
   return token ? { Authorization: `Bearer ${token}`, ...extra } : { ...extra };
 }
 
+function notifyUnauthorized() {
+  setAuthToken('');
+  try {
+    window.dispatchEvent(new CustomEvent('codetrack:unauthorized'));
+  } catch {
+    // ignore outside browser
+  }
+}
+
+async function parseErrorDetail(res, fallback) {
+  let detail = fallback;
+  try {
+    const data = await res.json();
+    if (typeof data?.detail === 'string') {
+      detail = data.detail;
+    } else if (Array.isArray(data?.detail)) {
+      detail = data.detail.map((e) => e.msg || JSON.stringify(e)).join('; ');
+    }
+  } catch {
+    // ignore json parse failure
+  }
+  return detail;
+}
+
 async function request(path, options = {}) {
   const { skipAuth = false, ...fetchOptions } = options;
   const res = await fetch(`${API_BASE}${path}`, {
@@ -37,22 +61,11 @@ async function request(path, options = {}) {
   });
 
   if (res.status === 401 && !skipAuth && getAuthToken()) {
-    setAuthToken('');
+    notifyUnauthorized();
   }
 
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const data = await res.json();
-      if (typeof data?.detail === 'string') {
-        detail = data.detail;
-      } else if (Array.isArray(data?.detail)) {
-        detail = data.detail.map((e) => e.msg || JSON.stringify(e)).join('; ');
-      }
-    } catch {
-      // ignore json parse failure
-    }
-    throw new Error(detail);
+    throw new Error(await parseErrorDetail(res, `Request failed (${res.status})`));
   }
 
   return res.json();
@@ -97,13 +110,11 @@ export const api = {
       headers: authHeaders(),
       body: formData,
     });
+    if (res.status === 401 && getAuthToken()) {
+      notifyUnauthorized();
+    }
     if (!res.ok) {
-      let detail = `Import failed (${res.status})`;
-      try {
-        const data = await res.json();
-        if (typeof data?.detail === 'string') detail = data.detail;
-      } catch {}
-      throw new Error(detail);
+      throw new Error(await parseErrorDetail(res, `Import failed (${res.status})`));
     }
     return res.json();
   },
@@ -174,8 +185,11 @@ export const api = {
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
     });
+    if (res.status === 401 && getAuthToken()) {
+      notifyUnauthorized();
+    }
     if (!res.ok) {
-      throw new Error(`Export failed (${res.status})`);
+      throw new Error(await parseErrorDetail(res, `Export failed (${res.status})`));
     }
     const disposition = res.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="?([^"]+)"?/i);

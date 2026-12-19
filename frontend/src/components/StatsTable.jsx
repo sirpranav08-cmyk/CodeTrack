@@ -25,6 +25,7 @@ export default function StatsTable({
   onEditStats,
   onDeleteStudent,
   isLoading,
+  canDelete = true,
 }) {
   const [sortConfig, setSortConfig] = useState({ key: 'combined_total_solved', dir: 'desc' });
 
@@ -185,7 +186,7 @@ export default function StatsTable({
 
             {/* Column Header Row */}
             <tr className="border-b border-[#2A355B] bg-[#171E3A] text-[#A5AEC4]">
-              <th className="px-3 py-2.5 w-10 text-center sticky left-0 bg-[#171E3A] z-30">Sel</th>
+              <th className="px-3 py-2.5 w-10 min-w-[40px] max-w-[40px] text-center sticky left-0 bg-[#171E3A] z-30">Sel</th>
               <SortHeader
                 label="Student Name"
                 sortKey="name"
@@ -265,7 +266,7 @@ export default function StatsTable({
                   }`}
                 >
                   {/* Checkbox */}
-                  <td className="px-3 py-2.5 text-center sticky left-0 bg-[#1B2545] z-10">
+                  <td className="px-3 py-2.5 w-10 min-w-[40px] max-w-[40px] text-center sticky left-0 bg-[#1B2545] z-10">
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -547,14 +548,16 @@ export default function StatsTable({
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteStudent(student)}
-                        title="Delete student"
-                        className="p-1.5 rounded-lg text-[#A5AEC4] hover:text-[#EF4444] hover:bg-[#EF4444]/15 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteStudent(student)}
+                          title="Delete student"
+                          className="p-1.5 rounded-lg text-[#A5AEC4] hover:text-[#EF4444] hover:bg-[#EF4444]/15 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

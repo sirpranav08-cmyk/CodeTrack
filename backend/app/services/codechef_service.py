@@ -42,10 +42,10 @@ def _parse_codechef_html(html: str, username: str) -> Dict[str, Any]:
             stars = f"{star_count}★"
 
     # Global & Country rank
-    global_rank_m = re.search(r"class=['\"]global-rank['\"]>(\d+)<", stripped)
+    global_rank_m = re.search(r"class=['\"]global-rank['\"][^>]*>\s*(\d+)\s*<", stripped)
     global_rank = int(global_rank_m.group(1)) if global_rank_m else None
 
-    country_rank_m = re.search(r"class=['\"]country-rank['\"]>(\d+)<", stripped)
+    country_rank_m = re.search(r"class=['\"]country-rank['\"][^>]*>\s*(\d+)\s*<", stripped)
     country_rank = int(country_rank_m.group(1)) if country_rank_m else None
 
     # Total problems solved

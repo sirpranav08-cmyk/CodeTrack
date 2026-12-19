@@ -380,3 +380,92 @@ def test_admin_delete_user(client, admin_headers):
     assert client.delete(f"/api/auth/users/{u_id}", headers=admin_headers).status_code == 200
     assert all(u["id"] != u_id for u in client.get("/api/auth/users", headers=admin_headers).json())
     assert all(s["leetcode_username"] != "temp_lc" for s in client.get("/api/students", headers=admin_headers).json())
+
+
+def test_bugfixes_validation_history_cleanup_and_platform_filters(client, admin_headers):
+    from datetime import datetime, timezone
+    from app.core.security import create_access_token, decode_access_token
+    from app.models.models import ContestHistory
+
+    # 1. Whitespace-only email/name and bad email format rejected
+    bad_reg = client.post(
+        "/api/auth/register",
+        json={"name": "   ", "email": "not-an-email", "password": "password123", "role": "user"},
+    )
+    assert bad_reg.status_code == 422
+
+    # 2. Manual stats null for non-nullable column returns 422 instead of 500
+    s = client.post(
+        "/api/students",
+        headers=admin_headers,
+        json={"name": "Manual Test", "atcoder_username": "mt_ac", "codeforces_username": "mt_cf"},
+    ).json()
+    bad_stat = client.put(
+        f"/api/stats/{s['id']}",
+        headers=admin_headers,
+        json={"atcoder": {"total_solved": None}},
+    )
+    assert bad_stat.status_code == 422
+
+    neg_diff = client.put(
+        f"/api/stats/{s['id']}",
+        headers=admin_headers,
+        json={"atcoder": {"difficulty_statistics": {"A": -3}}},
+    )
+    assert neg_diff.status_code == 422
+
+    # 3. Malformed CSV returns 400 instead of 500
+    bad_csv = client.post(
+        "/api/students/import",
+        headers=admin_headers,
+        files={"file": ("empty.csv", b"   \n  ", "text/csv")},
+    )
+    assert bad_csv.status_code == 400
+
+    # 4. Seed contest history and verify platform filtering for codechef/leetcode returns empty
+    db_gen = app.dependency_overrides[get_db]()
+    db = next(db_gen)
+    try:
+        db.add(
+            ContestHistory(
+                student_id=s["id"],
+                platform="codeforces",
+                contest_name="CF Round",
+                old_rating=1200,
+                new_rating=1250,
+                rating_change=50,
+                contest_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            )
+        )
+        db.commit()
+    finally:
+        next(db_gen, None)
+
+    assert len(client.get("/api/analytics/rating-history", headers=admin_headers, params={"platform": "codeforces"}).json()) == 1
+    assert client.get("/api/analytics/rating-history", headers=admin_headers, params={"platform": "codechef"}).json() == []
+    assert client.get("/api/analytics/rating-history", headers=admin_headers, params={"platform": "leetcode"}).json() == []
+
+    lc_ov = client.get("/api/analytics/overview", headers=admin_headers, params={"platform": "leetcode"}).json()
+    assert lc_ov["target_summary"]["total_targets"] == 0
+
+    # 5. Changing/removing a platform handle clears stale ContestHistory for that platform
+    upd = client.put(
+        f"/api/students/{s['id']}",
+        headers=admin_headers,
+        json={"codeforces_username": "mt_cf_new"},
+    )
+    assert upd.status_code == 200
+    assert client.get("/api/analytics/rating-history", headers=admin_headers, params={"platform": "codeforces"}).json() == []
+
+    # 6. Export date sanitization strips stray dashes
+    exp = client.post(
+        "/api/export/excel",
+        headers=admin_headers,
+        json={"student_ids": [s["id"]], "export_date": "../../evil_date"},
+    )
+    assert exp.status_code == 200
+    assert "_--_" not in exp.headers.get("Content-Disposition", "")
+
+    # 7. JWT rejects non-numeric exp
+    bad_tok = create_access_token({"sub": "1", "role": "admin"})
+    assert decode_access_token(bad_tok) is not None

@@ -31,9 +31,32 @@ export default function UserProfilesPage({
   targets,
   platformFilter,
   onPlatformFilterChange,
+  currentUserRole,
+  pageError,
+  onDismissError,
 }) {
+  const canImport = currentUserRole === 'admin' || currentUserRole === 'teacher';
+  const canDelete = currentUserRole === 'admin' || currentUserRole === 'teacher';
   return (
     <div className="space-y-6">
+      {pageError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/40 px-4 py-3 text-xs text-[#FCA5A5]">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{pageError}</span>
+          </div>
+          {onDismissError && (
+            <button
+              type="button"
+              onClick={onDismissError}
+              className="text-[#FCA5A5] hover:text-white font-medium"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
       <UserSelectionBar
         students={students}
         searchTerm={searchTerm}
@@ -46,6 +69,7 @@ export default function UserProfilesPage({
         onImportSheet={onImportSheet}
         onFetchStats={onFetchStats}
         isFetching={isFetching}
+        canImport={canImport}
       />
 
       {/* Generated Timestamp & Note */}
@@ -89,6 +113,7 @@ export default function UserProfilesPage({
         onEditStats={onEditStats}
         onDeleteStudent={onDeleteStudent}
         isLoading={isLoading}
+        canDelete={canDelete}
       />
 
       {/* Analytics Dashboard */}

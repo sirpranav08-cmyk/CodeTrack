@@ -14,6 +14,7 @@ from app.models.models import (
     AtCoderStatistic,
     CodeChefStatistic,
     CodeforcesStatistic,
+    ContestHistory,
     LeetCodeStatistic,
     Student,
     Target,
@@ -158,13 +159,13 @@ async def import_students(
     if len(content) > max_bytes:
         raise HTTPException(status_code=413, detail="Uploaded file exceeds the 10 MB limit.")
     try:
-        result = import_students_from_bytes(db, content, file.filename or "upload.xlsx")
-        if current_user.role == "teacher" and result.get("imported_students"):
-            ids = [s["id"] for s in result["imported_students"]]
-            db.query(Student).filter(Student.id.in_(ids)).update(
-                {"teacher_id": current_user.id}, synchronize_session=False
-            )
-            db.commit()
+        teacher_id = current_user.id if current_user.role == "teacher" else None
+        result = import_students_from_bytes(
+            db,
+            content,
+            file.filename or "upload.xlsx",
+            teacher_id=teacher_id,
+        )
         return result
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -255,9 +256,14 @@ def update_student(
         ("codechef", old_handles["codechef"], new_cc, CodeChefStatistic),
         ("leetcode", old_handles["leetcode"], new_lc, LeetCodeStatistic),
     ]
-    for _label, old_h, new_h, model in stat_models:
+    for label, old_h, new_h, model in stat_models:
         if (old_h or "").strip().lower() != (new_h or "").strip().lower():
             db.query(model).filter(model.student_id == student_id).delete(synchronize_session=False)
+            if label in ("atcoder", "codeforces"):
+                db.query(ContestHistory).filter(
+                    ContestHistory.student_id == student_id,
+                    ContestHistory.platform == label,
+                ).delete(synchronize_session=False)
 
     student.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -351,13 +357,21 @@ def update_student_stats(
 
     now = datetime.now(timezone.utc)
 
+    def _apply_manual_fields(row, updates: dict, non_nullable: set):
+        for k, v in updates.items():
+            if k in non_nullable and v is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Field '{k}' cannot be null.",
+                )
+            setattr(row, k, v)
+
     if payload.atcoder is not None:
         ac_row = db.query(AtCoderStatistic).filter(AtCoderStatistic.student_id == student_id).first()
         if not ac_row:
             ac_row = AtCoderStatistic(student_id=student_id)
             db.add(ac_row)
-        for k, v in payload.atcoder.model_dump(exclude_unset=True).items():
-            setattr(ac_row, k, v)
+        _apply_manual_fields(ac_row, payload.atcoder.model_dump(exclude_unset=True), {"total_solved", "difficulty_statistics"})
         ac_row.last_error = None
         ac_row.last_updated = now
 
@@ -366,8 +380,7 @@ def update_student_stats(
         if not cf_row:
             cf_row = CodeforcesStatistic(student_id=student_id)
             db.add(cf_row)
-        for k, v in payload.codeforces.model_dump(exclude_unset=True).items():
-            setattr(cf_row, k, v)
+        _apply_manual_fields(cf_row, payload.codeforces.model_dump(exclude_unset=True), {"total_solved", "difficulty_statistics"})
         cf_row.last_error = None
         cf_row.last_updated = now
 
@@ -376,8 +389,7 @@ def update_student_stats(
         if not cc_row:
             cc_row = CodeChefStatistic(student_id=student_id)
             db.add(cc_row)
-        for k, v in payload.codechef.model_dump(exclude_unset=True).items():
-            setattr(cc_row, k, v)
+        _apply_manual_fields(cc_row, payload.codechef.model_dump(exclude_unset=True), {"total_solved"})
         cc_row.last_error = None
         cc_row.last_updated = now
 
@@ -386,8 +398,7 @@ def update_student_stats(
         if not lc_row:
             lc_row = LeetCodeStatistic(student_id=student_id)
             db.add(lc_row)
-        for k, v in payload.leetcode.model_dump(exclude_unset=True).items():
-            setattr(lc_row, k, v)
+        _apply_manual_fields(lc_row, payload.leetcode.model_dump(exclude_unset=True), {"total_solved", "easy_solved", "medium_solved", "hard_solved"})
         lc_row.last_error = None
         lc_row.last_updated = now
 

@@ -105,16 +105,22 @@ def import_students_from_bytes(
     db: Session,
     content: bytes,
     filename: str,
+    teacher_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     lower_name = (filename or "").lower()
     buf = BytesIO(content)
 
-    if lower_name.endswith(".csv"):
-        df = pd.read_csv(buf)
-    elif lower_name.endswith((".xlsx", ".xls")):
-        df = pd.read_excel(buf)
-    else:
-        raise ValueError("Unsupported file format. Please upload a .xlsx, .xls, or .csv file.")
+    try:
+        if lower_name.endswith(".csv"):
+            df = pd.read_csv(buf)
+        elif lower_name.endswith((".xlsx", ".xls")):
+            df = pd.read_excel(buf)
+        else:
+            raise ValueError("Unsupported file format. Please upload a .xlsx, .xls, or .csv file.")
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Could not parse uploaded file: {exc}") from exc
 
     if df.empty:
         return {
@@ -190,6 +196,7 @@ def import_students_from_bytes(
             codechef_username=cc_user[:80] if cc_user else None,
             leetcode_username=lc_user[:80] if lc_user else None,
             email=email[:255] if email else None,
+            teacher_id=teacher_id,
             is_active=True,
         )
         db.add(student)

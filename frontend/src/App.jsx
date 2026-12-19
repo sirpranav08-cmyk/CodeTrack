@@ -30,6 +30,12 @@ export default function App() {
   const [isFetching, setIsFetching] = useState(false);
   const [generatedAt, setGeneratedAt] = useState(null);
   const [fetchErrors, setFetchErrors] = useState([]);
+  const [pageError, setPageError] = useState('');
+
+  const platformFilterRef = useRef(platformFilter);
+  useEffect(() => {
+    platformFilterRef.current = platformFilter;
+  }, [platformFilter]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -64,7 +70,7 @@ export default function App() {
     };
   }, []);
 
-  const loadAnalytics = useCallback(async (platform = platformFilter) => {
+  const loadAnalytics = useCallback(async (platform = platformFilterRef.current) => {
     const p = platform === 'all' ? '' : platform;
     const [ov, lb, rh] = await Promise.all([
       api.getAnalyticsOverview(p),
@@ -74,11 +80,12 @@ export default function App() {
     setOverview(ov);
     setLeaderboard(lb);
     setRatingHistory(rh);
-  }, [platformFilter]);
+  }, []);
 
-  const loadAllData = useCallback(async () => {
+  const loadAllData = useCallback(async ({ silent = false } = {}) => {
     if (!currentUser) return;
-    setIsLoading(true);
+    if (!silent) setIsLoading(true);
+    setPageError('');
     try {
       const [studs, stats, targs] = await Promise.all([
         api.getStudents(),
@@ -95,9 +102,11 @@ export default function App() {
         const validSet = new Set(studs.map((s) => s.id));
         return prev.filter((id) => validSet.has(id));
       });
-      await loadAnalytics();
+      await loadAnalytics(platformFilterRef.current);
+    } catch (err) {
+      setPageError(err.message || 'Failed to load dashboard data.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [currentUser, loadAnalytics]);
 
@@ -117,16 +126,19 @@ export default function App() {
       didMountFilterRef.current = true;
       return;
     }
-    loadAnalytics(platformFilter);
+    loadAnalytics(platformFilter).catch((err) => {
+      setPageError(err.message || 'Failed to refresh analytics.');
+    });
   }, [currentUser, platformFilter, loadAnalytics]);
 
   const handleAuthenticated = (user) => {
     setCurrentUser(user);
     setActiveTab('profiles');
     setSelectedIds([]);
+    setPageError('');
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     setAuthToken('');
     setCurrentUser(null);
     setStudents([]);
@@ -136,9 +148,26 @@ export default function App() {
     setLeaderboard([]);
     setRatingHistory([]);
     setSelectedIds([]);
+    setSearchTerm('');
+    setPlatformFilter('all');
+    setGeneratedAt(null);
     setFetchErrors([]);
+    setPageError('');
+    setModalOpen(false);
+    setImportModalOpen(false);
+    setStatsModalOpen(false);
+    setEditingStudent(null);
+    setEditingStatsRow(null);
     setActiveTab('profiles');
-  };
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      handleLogout();
+    };
+    window.addEventListener('codetrack:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('codetrack:unauthorized', onUnauthorized);
+  }, [handleLogout]);
 
   const filteredStatsRows = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -229,9 +258,14 @@ export default function App() {
 
   const handleDeleteStudent = async (student) => {
     if (!window.confirm(`Delete "${student.name}" and all their stored statistics?`)) return;
-    await api.deleteStudent(student.id);
-    setSelectedIds((prev) => prev.filter((id) => id !== student.id));
-    await loadAllData();
+    setPageError('');
+    try {
+      await api.deleteStudent(student.id);
+      setSelectedIds((prev) => prev.filter((id) => id !== student.id));
+      await loadAllData({ silent: true });
+    } catch (err) {
+      setPageError(err.message || 'Failed to delete student.');
+    }
   };
 
   const handleFetchStats = async (forceRefresh = true) => {
@@ -259,7 +293,7 @@ export default function App() {
       });
       setFetchErrors(errs);
 
-      await loadAllData();
+      await loadAllData({ silent: true });
     } catch (err) {
       setFetchErrors([err.message || 'Failed to fetch statistics.']);
     } finally {
@@ -268,8 +302,13 @@ export default function App() {
   };
 
   const handleRefreshTargets = async () => {
-    const [targs] = await Promise.all([api.getTargets(), loadAnalytics()]);
-    setTargets(targs);
+    setPageError('');
+    try {
+      const [targs] = await Promise.all([api.getTargets(), loadAnalytics(platformFilterRef.current)]);
+      setTargets(targs);
+    } catch (err) {
+      setPageError(err.message || 'Failed to refresh targets.');
+    }
   };
 
   if (authChecking) {
@@ -318,6 +357,9 @@ export default function App() {
           targets={targets}
           platformFilter={platformFilter}
           onPlatformFilterChange={setPlatformFilter}
+          currentUserRole={currentUser.role}
+          pageError={pageError}
+          onDismissError={() => setPageError('')}
         />
       )}
 

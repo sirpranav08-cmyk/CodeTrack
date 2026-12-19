@@ -45,7 +45,19 @@ async def _cf_get_with_retry(
                 await asyncio.sleep(1.0 * (2 ** attempt))
                 continue
 
-            data = resp.json()
+            try:
+                data = resp.json()
+            except ValueError as exc:
+                if resp.status_code >= 500:
+                    last_exc = exc
+                    await asyncio.sleep(1.0 * (2 ** attempt))
+                    continue
+                resp.raise_for_status()
+                raise RuntimeError("Codeforces API returned a non-JSON response.") from exc
+
+            if not isinstance(data, dict):
+                raise RuntimeError("Codeforces API returned an unexpected response format.")
+
             if resp.status_code == 400 and data.get("status") == "FAILED":
                 comment = data.get("comment", "Codeforces user not found.")
                 raise ValueError(comment)

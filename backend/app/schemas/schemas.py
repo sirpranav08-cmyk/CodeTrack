@@ -234,11 +234,27 @@ class ExportExcelRequest(BaseModel):
     include_sheets: Optional[List[str]] = None
 
 
+def _validate_non_negative_diff_map(v: Optional[Dict[str, int]]) -> Optional[Dict[str, int]]:
+    if v is None:
+        return None
+    cleaned: Dict[str, int] = {}
+    for k, count in v.items():
+        if count is None or int(count) < 0:
+            raise ValueError(f"Difficulty count for '{k}' must be a non-negative integer.")
+        cleaned[str(k)] = int(count)
+    return cleaned
+
+
 class ManualAtCoderStatUpdate(BaseModel):
     current_rating: Optional[int] = Field(default=None, ge=0)
     highest_rating: Optional[int] = Field(default=None, ge=0)
     total_solved: Optional[int] = Field(default=None, ge=0)
     difficulty_statistics: Optional[Dict[str, int]] = None
+
+    @field_validator("difficulty_statistics")
+    @classmethod
+    def validate_diff(cls, v: Optional[Dict[str, int]]) -> Optional[Dict[str, int]]:
+        return _validate_non_negative_diff_map(v)
 
 
 class ManualCodeforcesStatUpdate(BaseModel):
@@ -248,6 +264,11 @@ class ManualCodeforcesStatUpdate(BaseModel):
     maximum_rank: Optional[str] = Field(default=None, max_length=60)
     total_solved: Optional[int] = Field(default=None, ge=0)
     difficulty_statistics: Optional[Dict[str, int]] = None
+
+    @field_validator("difficulty_statistics")
+    @classmethod
+    def validate_diff(cls, v: Optional[Dict[str, int]]) -> Optional[Dict[str, int]]:
+        return _validate_non_negative_diff_map(v)
 
 
 class ManualCodeChefStatUpdate(BaseModel):

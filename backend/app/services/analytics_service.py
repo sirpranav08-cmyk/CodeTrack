@@ -107,7 +107,7 @@ def get_analytics_overview(
     if student_ids is not None:
         t_query = t_query.filter(Target.student_id.in_(student_ids))
     targets = t_query.all()
-    if platform in ("atcoder", "codeforces"):
+    if platform:
         targets = [t for t in targets if t.platform == platform]
 
     target_progress = [compute_target_progress(t, t.student) for t in targets]
@@ -233,7 +233,7 @@ def get_rating_history(
         query = query.filter(ContestHistory.student_id.in_(student_ids))
     if student_id is not None:
         query = query.filter(ContestHistory.student_id == student_id)
-    if platform in ("atcoder", "codeforces"):
+    if platform:
         query = query.filter(ContestHistory.platform == platform)
 
     rows = query.all()

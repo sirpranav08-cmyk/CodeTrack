@@ -150,7 +150,9 @@ async def fetch_atcoder_user_stats(username: str, force_refresh: bool = False) -
 
             if len(batch) < 500 or new_items == 0:
                 break
-            from_second = max_epoch + 1
+            # Re-query from max_epoch (not max_epoch + 1) because seen_ids deduplicates,
+            # avoiding dropped submissions when a page splits across the same second.
+            from_second = max_epoch
             await asyncio.sleep(0.25)
 
         problem_models = await models_task
@@ -180,6 +182,8 @@ async def fetch_atcoder_user_stats(username: str, force_refresh: bool = False) -
                     end_time_str = item.get("EndTime") or item.get("StartTime")
                     try:
                         c_date = datetime.fromisoformat(end_time_str) if end_time_str else datetime.now(timezone.utc)
+                        if c_date.tzinfo is None:
+                            c_date = c_date.replace(tzinfo=timezone.utc)
                     except ValueError:
                         c_date = datetime.now(timezone.utc)
                     contest_history.append(

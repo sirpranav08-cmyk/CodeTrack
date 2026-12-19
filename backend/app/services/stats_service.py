@@ -164,7 +164,7 @@ async def fetch_and_persist_stats(
                 db.query(ContestHistory).filter(
                     ContestHistory.student_id == student.id,
                     ContestHistory.platform == "atcoder",
-                ).delete()
+                ).delete(synchronize_session=False)
                 for ch in ac_data.get("contest_history", []):
                     db.add(
                         ContestHistory(
@@ -201,7 +201,7 @@ async def fetch_and_persist_stats(
                 db.query(ContestHistory).filter(
                     ContestHistory.student_id == student.id,
                     ContestHistory.platform == "codeforces",
-                ).delete()
+                ).delete(synchronize_session=False)
                 for ch in cf_data.get("contest_history", []):
                     db.add(
                         ContestHistory(
